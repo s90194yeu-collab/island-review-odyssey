@@ -2204,13 +2204,13 @@
     /* 載入場景建築、6 科島嶼地標與守護貓 3D GLB 模型（限流並行避免行動裝置爆記憶體） */
     _loadSceneDioramas() {
       const queue = [
-        ["hub", "assets/hub_3d.glb?v=7"],
-        ["chinese", "assets/island_chinese.glb?v=7"],
-        ["english", "assets/island_english.glb?v=7"],
-        ["listening", "assets/island_listening.glb?v=7"],
-        ["history", "assets/island_history.glb?v=7"],
-        ["geography", "assets/island_geography.glb?v=7"],
-        ["civics", "assets/island_civics.glb?v=7"],
+        ["hub", "assets/hub_3d.glb?v=8"],
+        ["chinese", "assets/island_chinese.glb?v=8"],
+        ["english", "assets/island_english.glb?v=8"],
+        ["listening", "assets/island_listening.glb?v=8"],
+        ["history", "assets/island_history.glb?v=8"],
+        ["geography", "assets/island_geography.glb?v=8"],
+        ["civics", "assets/island_civics.glb?v=8"],
       ];
       let idx = 0;
       const runNext = () => {
@@ -2223,7 +2223,7 @@
         runNext();
       }, 450);
       setTimeout(() => {
-        this._loadCatMascots("assets/cat_3d.glb?v=6");
+        this._loadCatMascots("assets/cat_3d.glb?v=7");
       }, 650);
       setTimeout(() => {
         this._loadWildlifeAndDecorations();
@@ -2271,7 +2271,7 @@
       const THREE = window.THREE;
       const tasks = [
         () => {
-          this._loadPropGLB("assets/dolphin_3d.glb?v=9", 2.1, "max", (base) => {
+          this._loadPropGLB("assets/dolphin_3d.glb?v=10", 2.1, "max", (base) => {
             if (!this.dolphinRefs) return;
             this.dolphinRefs.forEach((dGroup) => {
               this._clearGroupChildren(dGroup);
@@ -2281,7 +2281,7 @@
           });
         },
         () => {
-          this._loadPropGLB("assets/seagull_3d.glb?v=9", 1.55, "max", (base) => {
+          this._loadPropGLB("assets/seagull_3d.glb?v=10", 1.55, "max", (base) => {
             if (!this.seagullRefs) return;
             this.seagullRefs.forEach((ref) => {
               this._clearGroupChildren(ref.visual);
@@ -2293,7 +2293,7 @@
           });
         },
         () => {
-          this._loadPropGLB("assets/whale_3d.glb?v=9", 8.2, "max", (base) => {
+          this._loadPropGLB("assets/whale_3d.glb?v=10", 8.2, "max", (base) => {
             if (!this.whaleBodyGroup) return;
             this._clearGroupChildren(this.whaleBodyGroup);
             base.rotation.y = -0.7347;
@@ -2303,7 +2303,7 @@
           });
         },
         () => {
-          this._loadPropGLB("assets/surfboard_3d.glb?v=9", 1.65, "max", (base) => {
+          this._loadPropGLB("assets/surfboard_3d.glb?v=10", 1.65, "max", (base) => {
             if (!this.panther || !this.panther.surfboard) return;
             this._clearGroupChildren(this.panther.surfboard);
             base.rotation.y = 1.9915;
@@ -2313,7 +2313,7 @@
           });
         },
         () => {
-          this._loadPropGLB("assets/boat_3d.glb?v=9", 3.85, "height", (base) => {
+          this._loadPropGLB("assets/boat_3d.glb?v=10", 3.85, "height", (base) => {
             if (!this.boatVisualGroup) return;
             this._clearGroupChildren(this.boatVisualGroup);
             this.boatVisualGroup.add(base);
@@ -2325,13 +2325,13 @@
       ];
 
       const decoSpecs = [
-        ["bld-tent", "assets/deco_tent.glb?v=8", 2.05, 0],
-        ["bld-fountain", "assets/deco_fountain.glb?v=8", 2.15, 0],
-        ["bld-picnic", "assets/deco_picnic.glb?v=8", 0.92, 0],
-        ["bld-lantern", "assets/deco_lantern.glb?v=8", 2.1, 0],
-        ["bld-telescope", "assets/deco_telescope.glb?v=8", 2.55, 0.2],
-        ["bld-carousel", "assets/deco_carousel.glb?v=8", 2.8, 0],
-        ["bld-ferris", "assets/deco_ferris.glb?v=8", 3.2, -1.15]
+        ["bld-tent", "assets/deco_tent.glb?v=9", 2.05, 0],
+        ["bld-fountain", "assets/deco_fountain.glb?v=9", 2.15, 0],
+        ["bld-picnic", "assets/deco_picnic.glb?v=9", 0.92, 0],
+        ["bld-lantern", "assets/deco_lantern.glb?v=9", 2.1, 0],
+        ["bld-telescope", "assets/deco_telescope.glb?v=9", 2.55, 0.2],
+        ["bld-carousel", "assets/deco_carousel.glb?v=9", 2.8, 0],
+        ["bld-ferris", "assets/deco_ferris.glb?v=9", 3.2, -1.15]
       ];
       decoSpecs.forEach(([id, url, targetH, rotY]) => {
         tasks.push((done) => {
@@ -2361,7 +2361,7 @@
           if (st && st.act && st.act.model && !actModelMeta.has(st.act.model)) {
             actModelMeta.set(st.act.model, {
               model: st.act.model,
-              url: `assets/${st.act.model}.glb?v=10`,
+              url: `assets/${st.act.model}.glb?v=11`,
               targetH: st.act.targetH || 1.85
             });
           }
@@ -2402,7 +2402,7 @@
 
       // 換裝 4 件輕量 3D 共用道具（寶箱、漂流瓶、熱氣球、校園長椅），全場 clone 共用幾何與貼圖
       const propLoaders = [
-        ["assets/prop_chest.glb?v=16", 0.62, "height", (base) => {
+        ["assets/prop_chest.glb?v=17", 0.62, "height", (base) => {
           if (!this.islandChests || !this.islandChests.length) return;
           this.clickTargets = this.clickTargets.filter((t) => !(t.userData && t.userData.isChestProp));
           this.islandChests.forEach(({ chest, island }) => {
@@ -2422,7 +2422,7 @@
             chest.add(clone);
           });
         }],
-        ["assets/prop_bottle.glb?v=16", 1.05, "height", (base) => {
+        ["assets/prop_bottle.glb?v=17", 1.05, "height", (base) => {
           if (!this.intelMeshes) return;
           this.intelMeshes.forEach((entry) => {
             if (!entry.isOcean || !entry.vis) return;
@@ -2452,7 +2452,7 @@
           });
           this.syncCollectedIntel(Array.from(this.collectedIntelSet));
         }],
-        ["assets/prop_balloon.glb?v=16", 3.9, "height", (base) => {
+        ["assets/prop_balloon.glb?v=17", 3.9, "height", (base) => {
           if (!this.balloonRefs) return;
           this.balloonRefs.forEach(({ group, tint }) => {
             this._clearGroupChildren(group);
@@ -2469,7 +2469,7 @@
             group.add(clone);
           });
         }],
-        ["assets/prop_bench.glb?v=16", 0.88, "height", (base) => {
+        ["assets/prop_bench.glb?v=17", 0.88, "height", (base) => {
           if (!this.campusBenchGroups) return;
           this.campusBenchGroups.forEach((bench) => {
             this._clearGroupChildren(bench);
@@ -2483,7 +2483,7 @@
             bench.add(clone);
           });
         }],
-        ["assets/prop_lamp.glb?v=16", 2.65, "height", (base) => {
+        ["assets/prop_lamp.glb?v=17", 2.65, "height", (base) => {
           if (!this.hubLampGroups) return;
           const lampGlowColor = this.atmosphereMode === "day" ? "#bae6fd" : this.atmosphereMode === "sunset" ? "#fde047" : "#fef08a";
           this.hubLampGroups.forEach(({ group, rotY }) => {
@@ -2509,7 +2509,7 @@
             this.hubNightLight = pLight;
           }
         }],
-        ["assets/prop_mailbox.glb?v=16", 1.05, "height", (base) => {
+        ["assets/prop_mailbox.glb?v=17", 1.05, "height", (base) => {
           if (!this.encounterMailboxes) return;
           this.clickTargets = this.clickTargets.filter((t) => !(t.userData && t.userData.isMailboxProp));
           this.encounterMailboxes.forEach(({ mailbox, islandId, nodeId, rotY }) => {
@@ -2527,7 +2527,7 @@
             mailbox.add(clone);
           });
         }],
-        ["assets/prop_crystal.glb?v=16", 1.02, "height", (base) => {
+        ["assets/prop_crystal.glb?v=17", 1.02, "height", (base) => {
           if (!this.intelMeshes) return;
           this.intelMeshes.forEach((entry) => {
             if (entry.isOcean || !entry.vis) return;
@@ -2561,7 +2561,7 @@
           });
           this.syncCollectedIntel(Array.from(this.collectedIntelSet));
         }],
-        ["assets/prop_buoy.glb?v=16", 1.48, "height", (base) => {
+        ["assets/prop_buoy.glb?v=17", 1.48, "height", (base) => {
           if (!this.seaBuoyGroups) return;
           this.clickTargets = this.clickTargets.filter((t) => !(t.userData && t.userData.isBuoy));
           const glowCol = this.atmosphereMode === "day" ? "#bae6fd" : this.atmosphereMode === "sunset" ? "#fde047" : "#fef08a";
@@ -2596,7 +2596,7 @@
             buoy.add(clone, bGlow, pRing);
           });
         }],
-        ["assets/prop_lighthouse.glb?v=20", 5.2, "height", (base) => {
+        ["assets/prop_lighthouse.glb?v=21", 5.2, "height", (base) => {
           if (!this.islandLighthouseSlots || !this.islandLighthouseSlots.length) return;
           this.clickTargets = this.clickTargets.filter((t) => !(t.userData && t.userData.isLighthouseProp));
           this.islandLighthouseSlots.forEach(({ slot, island }) => {
@@ -2614,7 +2614,7 @@
             slot.add(clone);
           });
         }],
-        ["assets/prop_tree_round.glb?v=20", 2.65, "height", (base) => {
+        ["assets/prop_tree_round.glb?v=21", 2.65, "height", (base) => {
           if (!this.islandTreeSlots || !this.islandTreeSlots.length) return;
           this.islandTreeSlots.forEach((entry, idx) => {
             if (entry.isPine) return;
@@ -2639,7 +2639,7 @@
             entry.slot.add(clone);
           });
         }],
-        ["assets/prop_tree_pine.glb?v=20", 2.85, "height", (base) => {
+        ["assets/prop_tree_pine.glb?v=21", 2.85, "height", (base) => {
           if (!this.islandTreeSlots || !this.islandTreeSlots.length) return;
           this.islandTreeSlots.forEach((entry, idx) => {
             if (!entry.isPine) return;
@@ -2655,7 +2655,7 @@
             entry.slot.add(clone);
           });
         }],
-        ["assets/prop_node_desk.glb?v=20", 1.05, "height", (base) => {
+        ["assets/prop_node_desk.glb?v=21", 1.05, "height", (base) => {
           if (!this.nodeDeskSlots || !this.nodeDeskSlots.length) return;
           this.clickTargets = this.clickTargets.filter((t) => !(t.userData && t.userData.isDeskProp));
           this.nodeDeskSlots.forEach(({ slot, islandId, nodeId }) => {
@@ -2673,7 +2673,7 @@
             slot.add(clone);
           });
         }],
-        ["assets/prop_cottage.glb?v=20", 2.45, "height", (base) => {
+        ["assets/prop_cottage.glb?v=21", 2.45, "height", (base) => {
           if (!this.islandCottageSlots || !this.islandCottageSlots.length) return;
           this.clickTargets = this.clickTargets.filter((t) => !(t.userData && t.userData.isCottageProp));
           this.islandCottageSlots.forEach(({ slot, island, winMat }) => {
@@ -2958,13 +2958,13 @@
 
         // 6. 載入 7 隻《答對率》貓福珊迪 Q 彈水彩風格 H3.0/H3.5 + 1024 繪本統一比例模型
         const breedConfigs = [
-          { url: "assets/cat_ragdoll_3d.glb?v=14", height: 1.42, hub: true, islands: ["history"], scale: 0.93 },
-          { url: "assets/cat_white_3d.glb?v=14", height: 1.42, islands: ["chinese"], scale: 0.93 },
-          { url: "assets/cat_calico_3d.glb?v=14", height: 1.42, islands: ["civics"], scale: 0.93 },
-          { url: "assets/cat_tuxedo_3d.glb?v=14", height: 1.42, islands: ["english", "listening"], scale: 0.93 },
-          { url: "assets/cat_geo_3d.glb?v=15", height: 1.42, islands: ["geography"], walker: true, scale: 0.93 },
-          { url: "assets/cat_pirate_3d.glb?v=14", height: 1.44, captain: true },
-          { url: "assets/cat_salmon_3d.glb?v=15", height: 1.42, salmon: true }
+          { url: "assets/cat_ragdoll_3d.glb?v=17", height: 1.42, hub: true, islands: ["history"], scale: 0.93 },
+          { url: "assets/cat_white_3d.glb?v=17", height: 1.42, islands: ["chinese"], scale: 0.93 },
+          { url: "assets/cat_calico_3d.glb?v=17", height: 1.42, islands: ["civics"], scale: 0.93 },
+          { url: "assets/cat_tuxedo_3d.glb?v=17", height: 1.42, islands: ["english", "listening"], scale: 0.93 },
+          { url: "assets/cat_geo_3d.glb?v=17", height: 1.42, islands: ["geography"], walker: true, scale: 0.93 },
+          { url: "assets/cat_pirate_3d.glb?v=17", height: 1.44, captain: true },
+          { url: "assets/cat_salmon_3d.glb?v=17", height: 1.42, salmon: true }
         ];
         breedConfigs.forEach((cfg) => {
           this._loadCatVariant(loader, cfg.url, cfg.height, (variantBase, animations) => {
