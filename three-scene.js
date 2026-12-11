@@ -344,8 +344,16 @@
       this.sakuraGroup = null;
       this.meteorList = [];
       this.labelEls = new Map();
+      this.arcadeLabelEl = null;
       this.clickTargets = [];
       this.interactableSpots = []; // { type, kind, islandId, nodeId, label, x, z }
+      this.catVariantMap = {};
+      this.arcadeGroup = null;
+      this.arcadeRace = null;
+      this.arcadeRaceGateBar = null;
+      this.arcadeCosmetics = { crown: null, aura: null };
+      this.arcadeCosmeticEquipped = new Set();
+      this.arcadeCenter = { x: 50, z: 0, deckY: 2.6 };
 
       this.selectedIslandId = null;
       this.atmosphereMode = "day"; // day | sunset | night
@@ -988,6 +996,7 @@
       this._buildCentralHub();
       this.islandsData.forEach((island, idx) => this._buildIsland(island, idx));
       this._buildRadiatingBridges();
+      this._buildArcadeIsland();
       this._buildDecorationsPool();
       this._buildIntelCollectibles((window.ISLAND_DATA && window.ISLAND_DATA.intelItems) || []);
       this._buildLifeActivities((window.ISLAND_DATA && window.ISLAND_DATA.lifeActivities) || []);
@@ -2929,6 +2938,8 @@
       }
       const loader = new THREE.GLTFLoader();
       this._loadCatVariant(loader, url, 1.38, (base) => {
+        if (!this.catVariantMap) this.catVariantMap = {};
+        this.catVariantMap.default = base;
         // 1. 中央廣場迎賓守護貓（先以預設模型兜底，待布偶《史珂》載入後升級）
         this._mountHubCat(base);
 
@@ -2958,16 +2969,18 @@
 
         // 6. 載入 7 隻《答對率》貓福珊迪 Q 彈水彩風格 H3.0/H3.5 + 1024 繪本統一比例模型
         const breedConfigs = [
-          { url: "assets/cat_ragdoll_3d.glb?v=17", height: 1.42, hub: true, islands: ["history"], scale: 0.93 },
-          { url: "assets/cat_white_3d.glb?v=17", height: 1.42, islands: ["chinese"], scale: 0.93 },
-          { url: "assets/cat_calico_3d.glb?v=17", height: 1.42, islands: ["civics"], scale: 0.93 },
-          { url: "assets/cat_tuxedo_3d.glb?v=17", height: 1.42, islands: ["english", "listening"], scale: 0.93 },
-          { url: "assets/cat_geo_3d.glb?v=17", height: 1.42, islands: ["geography"], walker: true, scale: 0.93 },
-          { url: "assets/cat_pirate_3d.glb?v=17", height: 1.44, captain: true },
-          { url: "assets/cat_salmon_3d.glb?v=17", height: 1.42, salmon: true }
+          { key: "ragdoll", url: "assets/cat_ragdoll_3d.glb?v=17", height: 1.42, hub: true, islands: ["history"], scale: 0.93 },
+          { key: "white", url: "assets/cat_white_3d.glb?v=17", height: 1.42, islands: ["chinese"], scale: 0.93 },
+          { key: "calico", url: "assets/cat_calico_3d.glb?v=17", height: 1.42, islands: ["civics"], scale: 0.93 },
+          { key: "tuxedo", url: "assets/cat_tuxedo_3d.glb?v=17", height: 1.42, islands: ["english", "listening"], scale: 0.93 },
+          { key: "geo", url: "assets/cat_geo_3d.glb?v=17", height: 1.42, islands: ["geography"], walker: true, scale: 0.93 },
+          { key: "pirate", url: "assets/cat_pirate_3d.glb?v=17", height: 1.44, captain: true },
+          { key: "salmon", url: "assets/cat_salmon_3d.glb?v=17", height: 1.42, salmon: true }
         ];
         breedConfigs.forEach((cfg) => {
           this._loadCatVariant(loader, cfg.url, cfg.height, (variantBase, animations) => {
+            if (!this.catVariantMap) this.catVariantMap = {};
+            if (cfg.key) this.catVariantMap[cfg.key] = variantBase;
             if (cfg.hub) this._mountHubCat(variantBase, animations);
             if (cfg.captain) this._mountCaptainCat(variantBase);
             if (cfg.salmon) this._mountSalmonCat(variantBase);
@@ -4505,7 +4518,8 @@
         const a = (i / parapetCount) * Math.PI * 2;
         const nearBridge = bridgeAngles.some((ba) => Math.abs(Math.atan2(Math.sin(a - ba), Math.cos(a - ba))) < 0.22);
         const nearEastPier = Math.abs(Math.atan2(Math.sin(a), Math.cos(a))) < 0.14;
-        if (nearBridge || nearEastPier) continue;
+        const nearArcadeBridge = Math.abs(Math.atan2(Math.sin(a - 0.234), Math.cos(a - 0.234))) < 0.16;
+        if (nearBridge || nearEastPier || nearArcadeBridge) continue;
         const starR = 14.0 * (1.0 + 0.052 * Math.cos(a * 8.0));
         const px = Math.cos(a) * starR;
         const pz = Math.sin(a) * starR;
@@ -4681,6 +4695,434 @@
 
         this.scene.add(bridgeGroup);
       });
+    }
+
+    _evalArcadeIslandHeight(x, z) {
+      const cx = (this.arcadeCenter && this.arcadeCenter.x) || 50.0;
+      const cz = (this.arcadeCenter && this.arcadeCenter.z) || 0.0;
+      const deckY = (this.arcadeCenter && this.arcadeCenter.deckY) || 2.6;
+      const dx = x - cx;
+      const dz = z - cz;
+      const e = Math.hypot(dx / 15.0, dz / 10.2);
+      let h = -0.7;
+      if (e <= 1.0) {
+        h = deckY;
+      } else if (e <= 1.24) {
+        h = deckY - this._smoothStep(1.0, 1.24, e) * 3.3;
+      }
+      // 西側燈籠木棧橋平滑登島坡台 (z ~ 3.2)
+      if (x >= 34.4 && x <= 38.2 && Math.abs(z - 3.2) <= 2.4) {
+        const sideW = 1.0 - this._smoothStep(1.3, 2.4, Math.abs(z - 3.2));
+        const endW = this._smoothStep(34.4, 35.6, x) * (1.0 - this._smoothStep(37.2, 38.2, x));
+        const lipW = Math.min(1.0, sideW * endW * 1.45);
+        h = h + (deckY - h) * lipW;
+      }
+      return h;
+    }
+
+    _evalArcadeBridgeCoord(x, z) {
+      const startX = 13.4;
+      const endX = 36.2;
+      const bridgeZ = 3.2;
+      const startY = this._evalHubHeight(startX, bridgeZ);
+      const endY = (this.arcadeCenter && this.arcadeCenter.deckY) || 2.6;
+      const t = Math.max(0, Math.min(1, (x - startX) / (endX - startX)));
+      const bridgeY = startY + (endY - startY) * t + Math.sin(t * Math.PI) * 1.15;
+      return {
+        proj: x,
+        startDist: startX,
+        endDist: endX,
+        signedPerp: z - bridgeZ,
+        dxAxis: 1,
+        dzAxis: 0,
+        baseZ: bridgeZ,
+        bridgeY
+      };
+    }
+
+    _getAllBridgeIds() {
+      const ids = (this.islandsData || []).map((i) => i.id);
+      ids.push("arcade");
+      return ids;
+    }
+
+    _getBridgeCoordById(x, z, id) {
+      if (id === "arcade") return this._evalArcadeBridgeCoord(x, z);
+      const isl = (this.islandsData || []).find((i) => i.id === id);
+      return isl ? this._getBridgeCoord(x, z, isl) : null;
+    }
+
+    _makeArcadeCanvasSign(titleText, bgColor = "#8f2130", borderColor = "#ffd32a", width = 512, height = 128) {
+      const THREE = window.THREE;
+      const c = document.createElement("canvas");
+      c.width = width;
+      c.height = height;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = bgColor;
+      ctx.fillRect(0, 0, width, height);
+      ctx.strokeStyle = borderColor;
+      ctx.lineWidth = 10;
+      ctx.strokeRect(8, 8, width - 16, height - 16);
+      ctx.fillStyle = "#fffbeb";
+      ctx.font = '900 44px "Zen Maru Gothic", "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(titleText, width / 2, height / 2 + 2);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      return tex;
+    }
+
+    _buildArcadeIsland() {
+      const THREE = window.THREE;
+      const env = this._getEnvTextures();
+      const cx = 50.0;
+      const cz = 0.0;
+      const deckY = 2.6;
+      const group = new THREE.Group();
+
+      // 1. 嘉年華浮島雕塑地形（採用原神風主 Shader，中央鋪暖磚、外緣草地白沙）
+      const arcadeTheme = {
+        grassColor: "#63c77a",
+        hillColor: "#3fa462",
+        sandColor: "#f7e7c4",
+        foliageColors: ["#fb7185", "#ffd32a", "#38bdf8"]
+      };
+      const terrainMat = this._createTerrainShaderMat(arcadeTheme, {
+        isHub: true,
+        accentColor: "#e11d48",
+        cliffLight: "#dfc2a3",
+        cliffDark: "#97775c",
+        stoneLight: "#fdf4e7",
+        stoneDark: "#e8d6be"
+      });
+      const terrain = this._createSculptedTerrainMesh(
+        19.6,
+        (dx, dz) => this._evalArcadeIslandHeight(cx + dx, cz + dz),
+        terrainMat,
+        72,
+        36
+      );
+      terrain.position.set(cx, 0, cz);
+      terrain.userData = { isArcade: true };
+      group.add(terrain);
+      this.clickTargets.push(terrain);
+
+      // 2. 中央廣場東岬 (x=13.4) → 遊樂城西口 (x=36.2) 燈籠木棧橋 (z = 3.2)
+      const woodCreamMat = this._makeToonMat({ color: "#edd6b7", map: env.wood });
+      const woodWarmMat = this._makeToonMat({ color: "#dfaf77", map: env.wood });
+      const railRedMat = new THREE.MeshStandardMaterial({ color: "#e11d48", roughness: 0.45 });
+      const goldMat = new THREE.MeshStandardMaterial({ color: "#ffd32a", roughness: 0.28, metalness: 0.25 });
+      const lanternGlowMat = new THREE.MeshBasicMaterial({ color: "#fef08a" });
+      this.nightGlowMaterials.push(lanternGlowMat);
+      const pierMat = this._makeToonMat({ color: "#dfd0b8", map: env.cliffTile });
+
+      const bridgeSteps = 22;
+      const startX = 13.4;
+      const endX = 36.2;
+      const bridgeZ = 3.2;
+      const segLen = (endX - startX) / bridgeSteps;
+      let prevPts = null;
+      for (let i = 0; i <= bridgeSteps; i++) {
+        const bx = startX + segLen * i;
+        const bc = this._evalArcadeBridgeCoord(bx, bridgeZ);
+        const by = bc.bridgeY;
+
+        const plank = new THREE.Mesh(
+          new THREE.BoxGeometry(segLen * 0.94, 0.2, 2.55),
+          i % 2 === 0 ? woodCreamMat : woodWarmMat
+        );
+        plank.position.set(bx, by, bridgeZ);
+        plank.castShadow = true;
+        plank.receiveShadow = true;
+        group.add(plank);
+
+        const curPts = [-1.2, 1.2].map((oz) => new THREE.Vector3(bx, by + 0.62, bridgeZ + oz));
+        if (prevPts) {
+          curPts.forEach((pNow, sideIdx) => {
+            const pPrev = prevPts[sideIdx];
+            const mid = pNow.clone().add(pPrev).multiplyScalar(0.5);
+            const rail = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.1, pNow.distanceTo(pPrev) + 0.05), railRedMat);
+            rail.position.copy(mid);
+            rail.lookAt(pNow);
+            group.add(rail);
+          });
+        }
+        prevPts = curPts;
+
+        if (i % 3 === 0) {
+          [-1.2, 1.2].forEach((oz) => {
+            const post = new THREE.Mesh(new THREE.CylinderGeometry(0.07, 0.09, 0.72, 8), woodCreamMat);
+            post.position.set(bx, by + 0.36, bridgeZ + oz);
+            const orb = new THREE.Mesh(new THREE.SphereGeometry(0.14, 10, 10), lanternGlowMat);
+            orb.position.set(bx, by + 0.78, bridgeZ + oz);
+            group.add(post, orb);
+          });
+        }
+
+        if (i === 7 || i === 15) {
+          [-1.08, 1.08].forEach((oz) => {
+            const pierH = by + 1.2;
+            const pier = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.34, pierH, 8), pierMat);
+            pier.position.set(bx, (by - 1.2) * 0.5, bridgeZ + oz);
+            group.add(pier);
+            this._addCircleCollider(bx, bridgeZ + oz, 0.42, by - 0.15);
+          });
+        }
+      }
+
+      // 3. 西側入口歡迎拱門（可直接從橋下／門下走過）
+      const gateGroup = new THREE.Group();
+      gateGroup.position.set(36.9, deckY, 3.2);
+      [-1.35, 1.35].forEach((oz) => {
+        const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.1, 10), railRedMat);
+        pillar.position.set(0, 1.55, oz);
+        pillar.castShadow = true;
+        const cap = new THREE.Mesh(new THREE.SphereGeometry(0.24, 10, 10), goldMat);
+        cap.position.set(0, 3.18, oz);
+        gateGroup.add(pillar, cap);
+        this._addCircleCollider(36.9, 3.2 + oz, 0.3, deckY + 3.2);
+      });
+      const gateSignMat = new THREE.MeshBasicMaterial({
+        map: this._makeArcadeCanvasSign("🎪 喵喵小魚乾遊樂城", "#9f1239", "#ffd32a", 512, 128),
+        side: THREE.DoubleSide
+      });
+      const gateSign = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.92, 3.45), gateSignMat);
+      gateSign.position.set(0, 3.12, 0);
+      gateSign.userData = { isArcade: true };
+      this.clickTargets.push(gateSign);
+      gateGroup.add(gateSign);
+      group.add(gateGroup);
+
+      // 4. 北中側 4 線道 3D 喵咪賽道（x = 39.2..60.6，z = -3.45, -1.95, -0.45, +1.05）
+      const trackBed = new THREE.Mesh(
+        new THREE.BoxGeometry(21.4, 0.12, 6.8),
+        new THREE.MeshStandardMaterial({ color: "#334155", roughness: 0.78 })
+      );
+      trackBed.position.set(49.9, deckY + 0.04, -1.2);
+      trackBed.receiveShadow = true;
+      trackBed.userData = { isArcade: true };
+      group.add(trackBed);
+      this.clickTargets.push(trackBed);
+
+      const laneColors = ["#fbbf24", "#fb7185", "#38bdf8", "#34d399"];
+      const laneZs = [-3.45, -1.95, -0.45, 1.05];
+      laneZs.forEach((lz, idx) => {
+        const laneStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(20.6, 0.04, 1.18),
+          new THREE.MeshStandardMaterial({ color: laneColors[idx], roughness: 0.72 })
+        );
+        laneStrip.position.set(49.9, deckY + 0.11, lz);
+        laneStrip.receiveShadow = true;
+        laneStrip.userData = { isArcade: true };
+        group.add(laneStrip);
+        this.clickTargets.push(laneStrip);
+      });
+
+      [-4.2, -2.7, -1.2, 0.3, 1.8].forEach((divZ) => {
+        const divLine = new THREE.Mesh(
+          new THREE.BoxGeometry(20.6, 0.05, 0.09),
+          new THREE.MeshBasicMaterial({ color: "#f8fafc" })
+        );
+        divLine.position.set(49.9, deckY + 0.115, divZ);
+        group.add(divLine);
+      });
+
+      // 起跑線 (x = 40.2) 與可抬升紅白起跑柵欄
+      const startWhite = new THREE.Mesh(
+        new THREE.BoxGeometry(0.24, 0.05, 6.3),
+        new THREE.MeshBasicMaterial({ color: "#ffffff" })
+      );
+      startWhite.position.set(40.2, deckY + 0.12, -1.2);
+      group.add(startWhite);
+
+      [-4.35, 1.95].forEach((pz) => {
+        const post = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.12, 1.25, 8), goldMat);
+        post.position.set(40.2, deckY + 0.62, pz);
+        group.add(post);
+      });
+
+      const gateBar = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.06, 0.06, 6.3, 8),
+        new THREE.MeshStandardMaterial({ color: "#ef4444", roughness: 0.35 })
+      );
+      gateBar.rotation.x = Math.PI / 2;
+      gateBar.position.set(40.2, deckY + 0.52, -1.2);
+      group.add(gateBar);
+      this.arcadeRaceGateBar = gateBar;
+
+      // 黑白方格終點線 (x = 59.5) 與黃金終點拱門
+      const finishMat = new THREE.MeshStandardMaterial({ color: "#0f172a", roughness: 0.45 });
+      const whiteSquareMat = new THREE.MeshStandardMaterial({ color: "#f8fafc", roughness: 0.45 });
+      for (let r = 0; r < 10; r++) {
+        for (let c = 0; c < 2; c++) {
+          const sq = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.055, 0.62),
+            (r + c) % 2 === 0 ? finishMat : whiteSquareMat
+          );
+          sq.position.set(59.36 + c * 0.28, deckY + 0.12, -4.0 + r * 0.62);
+          group.add(sq);
+        }
+      }
+
+      [-4.4, 2.0].forEach((fz) => {
+        const fCol = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.2, 3.0, 10), goldMat);
+        fCol.position.set(59.5, deckY + 1.5, fz);
+        fCol.castShadow = true;
+        group.add(fCol);
+      });
+      const finishBanner = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.84, 6.9),
+        new THREE.MeshBasicMaterial({
+          map: this._makeArcadeCanvasSign("🏁 FINISH 終點線 🏁", "#0f172a", "#ffd32a", 512, 128),
+          side: THREE.DoubleSide
+        })
+      );
+      finishBanner.position.set(59.5, deckY + 3.05, -1.2);
+      finishBanner.userData = { isArcade: true };
+      this.clickTargets.push(finishBanner);
+      group.add(finishBanner);
+
+      // 5. 南側嘉年華帳篷、拉霸亭、售票亭
+      const tentStripeCanvas = document.createElement("canvas");
+      tentStripeCanvas.width = 256;
+      tentStripeCanvas.height = 64;
+      const tctx = tentStripeCanvas.getContext("2d");
+      if (tctx) {
+        const stripeW = 256 / 16;
+        for (let i = 0; i < 16; i++) {
+          tctx.fillStyle = i % 2 === 0 ? "#e11d48" : "#fff7ed";
+          tctx.fillRect(i * stripeW, 0, stripeW, 64);
+        }
+        tctx.fillStyle = "#f59e0b";
+        tctx.fillRect(0, 0, 256, 6);
+        tctx.fillRect(0, 58, 256, 6);
+      }
+      const tentStripeTex = new THREE.CanvasTexture(tentStripeCanvas);
+      tentStripeTex.wrapS = THREE.RepeatWrapping;
+      tentStripeTex.wrapT = THREE.ClampToEdgeWrapping;
+      if (THREE.sRGBEncoding) tentStripeTex.encoding = THREE.sRGBEncoding;
+      tentStripeTex.needsUpdate = true;
+
+      const tentGroup = new THREE.Group();
+      tentGroup.position.set(50.0, deckY, 6.8);
+      const tentBase = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.2, 2.35, 2.15, 16),
+        new THREE.MeshStandardMaterial({ map: tentStripeTex, roughness: 0.55 })
+      );
+      tentBase.position.y = 1.075;
+      tentBase.castShadow = true;
+      const tentTrim = new THREE.Mesh(
+        new THREE.CylinderGeometry(2.38, 2.42, 0.14, 16),
+        goldMat
+      );
+      tentTrim.position.y = 2.15;
+      const tentRoof = new THREE.Mesh(
+        new THREE.ConeGeometry(2.68, 2.05, 16),
+        new THREE.MeshStandardMaterial({ map: tentStripeTex, roughness: 0.48 })
+      );
+      tentRoof.position.y = 3.22;
+      tentRoof.castShadow = true;
+      const tentFinial = new THREE.Mesh(new THREE.OctahedronGeometry(0.32, 0), goldMat);
+      tentFinial.position.y = 4.35;
+      const tentSignFaceMat = new THREE.MeshBasicMaterial({
+        map: this._makeArcadeCanvasSign("🎪 喵喵遊樂城", "#881337", "#ffd32a", 384, 96)
+      });
+      const tentSignMats = [goldMat, goldMat, goldMat, goldMat, tentSignFaceMat, tentSignFaceMat];
+      [2.38, -2.38].forEach((sz) => {
+        const signBoard = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.68, 0.14), tentSignMats);
+        signBoard.position.set(0, 1.48, sz);
+        tentGroup.add(signBoard);
+      });
+      [-0.9, 0.9].forEach((bx) => {
+        [-2.18, 2.18].forEach((bz) => {
+          const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.36), goldMat);
+          bracket.position.set(bx, 1.48, bz);
+          tentGroup.add(bracket);
+        });
+      });
+      tentGroup.add(tentBase, tentTrim, tentRoof, tentFinial);
+      tentGroup.traverse((c) => {
+        if (c.isMesh) {
+          c.userData = { isArcade: true };
+          this.clickTargets.push(c);
+        }
+      });
+      group.add(tentGroup);
+      this._addCircleCollider(50.0, 6.8, 2.55, deckY + 4.5);
+
+      // 左側拉霸造型機台亭
+      const slotBooth = new THREE.Group();
+      slotBooth.position.set(44.2, deckY, 6.4);
+      const sbBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.85, 2.1, 1.35),
+        new THREE.MeshStandardMaterial({ color: "#7c3aed", roughness: 0.42 })
+      );
+      sbBody.position.y = 1.05;
+      sbBody.castShadow = true;
+      const sbFaceMat = new THREE.MeshBasicMaterial({
+        map: this._makeArcadeCanvasSign("🎰 777 拉霸", "#4c1d95", "#fbbf24", 256, 128)
+      });
+      const sbScreen = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.82, 1.52),
+        [goldMat, goldMat, goldMat, goldMat, sbFaceMat, sbFaceMat]
+      );
+      sbScreen.position.set(0, 1.32, 0);
+      const sbRoof = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 1.48, 0.78, 4), goldMat);
+      sbRoof.position.y = 2.48;
+      sbRoof.rotation.y = Math.PI / 4;
+      const sbTop = new THREE.Mesh(new THREE.SphereGeometry(0.26, 12, 12), railRedMat);
+      sbTop.position.set(0, 2.98, 0);
+      slotBooth.add(sbBody, sbScreen, sbRoof, sbTop);
+      slotBooth.traverse((c) => {
+        if (c.isMesh) {
+          c.userData = { isArcade: true };
+          this.clickTargets.push(c);
+        }
+      });
+      group.add(slotBooth);
+      this._addBoxCollider(44.2, 6.4, 1.05, 0.85, 0, deckY + 3.0);
+
+      // 右側獎品兌換亭
+      const prizeBooth = new THREE.Group();
+      prizeBooth.position.set(55.8, deckY, 6.4);
+      const pbBody = new THREE.Mesh(
+        new THREE.BoxGeometry(1.85, 1.9, 1.35),
+        new THREE.MeshStandardMaterial({ color: "#0284c7", roughness: 0.45 })
+      );
+      pbBody.position.y = 0.95;
+      pbBody.castShadow = true;
+      const pbRoof = new THREE.Mesh(new THREE.ConeGeometry(1.5, 1.0, 4), goldMat);
+      pbRoof.position.y = 2.38;
+      pbRoof.rotation.y = Math.PI / 4;
+      const pbFaceMat = new THREE.MeshBasicMaterial({
+        map: this._makeArcadeCanvasSign("🎁 限定獎勵", "#0c4a6e", "#ffd32a", 256, 96)
+      });
+      const pbSign = new THREE.Mesh(
+        new THREE.BoxGeometry(1.48, 0.66, 1.52),
+        [goldMat, goldMat, goldMat, goldMat, pbFaceMat, pbFaceMat]
+      );
+      pbSign.position.set(0, 1.34, 0);
+      prizeBooth.add(pbBody, pbRoof, pbSign);
+      prizeBooth.traverse((c) => {
+        if (c.isMesh) {
+          c.userData = { isArcade: true };
+          this.clickTargets.push(c);
+        }
+      });
+      group.add(prizeBooth);
+      this._addBoxCollider(55.8, 6.4, 1.05, 0.85, 0, deckY + 3.0);
+
+      // 互動熱點：走到觀賽平台即可開啟遊樂城
+      this.interactableSpots.push({
+        type: "arcade",
+        x: 50.0,
+        z: 3.6,
+        label: "🎪 進入遊樂城"
+      });
+
+      this.arcadeGroup = group;
+      this.scene.add(group);
     }
 
     /* ==================== 島嶼 3D 實體建設裝飾池（含動態開關碰撞箱） ==================== */
@@ -8109,6 +8551,74 @@
       propWorkout.add(kbL, kbR);
       activityPropsRoot.add(propWorkout);
 
+      // 遊樂城限定 3D 外觀配件（冠軍金冠＋腳底星輝光環）
+      const crownMat = new THREE.MeshStandardMaterial({
+        color: "#ffd32a",
+        emissive: "#f59e0b",
+        emissiveIntensity: 0.25,
+        roughness: 0.22,
+        metalness: 0.35
+      });
+      const gemMat = new THREE.MeshStandardMaterial({
+        color: "#f43f5e",
+        emissive: "#e11d48",
+        emissiveIntensity: 0.4,
+        roughness: 0.2
+      });
+      const crownGroup = new THREE.Group();
+      const crownBand = new THREE.Mesh(new THREE.CylinderGeometry(0.24, 0.21, 0.14, 10), crownMat);
+      crownBand.position.y = 0.05;
+      crownGroup.add(crownBand);
+      for (let i = 0; i < 5; i++) {
+        const ang = (i / 5) * Math.PI * 2;
+        const spike = new THREE.Mesh(new THREE.ConeGeometry(0.06, 0.17, 5), crownMat);
+        spike.position.set(Math.cos(ang) * 0.19, 0.18, Math.sin(ang) * 0.19);
+        crownGroup.add(spike);
+      }
+      const centerGem = new THREE.Mesh(new THREE.OctahedronGeometry(0.06, 0), gemMat);
+      centerGem.position.set(0, 0.1, 0.22);
+      crownGroup.add(centerGem);
+      crownGroup.position.set(0, 1.82, 0.02);
+      crownGroup.visible = false;
+      group.add(crownGroup);
+
+      const auraGroup = new THREE.Group();
+      const auraRingMat = this._disableOutline(
+        new THREE.MeshBasicMaterial({
+          color: "#ffd32a",
+          transparent: true,
+          opacity: 0.72,
+          side: THREE.DoubleSide
+        })
+      );
+      const auraRing = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.86, 28), auraRingMat);
+      auraRing.rotation.x = -Math.PI / 2;
+      auraRing.position.y = 0.12;
+      const auraInnerMat = this._disableOutline(
+        new THREE.MeshBasicMaterial({
+          color: "#38bdf8",
+          transparent: true,
+          opacity: 0.55,
+          side: THREE.DoubleSide
+        })
+      );
+      const auraInner = new THREE.Mesh(new THREE.RingGeometry(0.46, 0.56, 24), auraInnerMat);
+      auraInner.rotation.x = -Math.PI / 2;
+      auraInner.position.y = 0.14;
+      auraGroup.add(auraRing, auraInner);
+      for (let s = 0; s < 6; s++) {
+        const ang = (s / 6) * Math.PI * 2;
+        const starOrb = new THREE.Mesh(
+          new THREE.OctahedronGeometry(0.08, 0),
+          new THREE.MeshBasicMaterial({ color: s % 2 === 0 ? "#fde047" : "#7dd3fc" })
+        );
+        starOrb.position.set(Math.cos(ang) * 0.82, 0.36 + (s % 2) * 0.22, Math.sin(ang) * 0.82);
+        auraGroup.add(starOrb);
+      }
+      auraGroup.visible = false;
+      group.add(auraGroup);
+      this.arcadeCosmetics = { crown: crownGroup, aura: auraGroup };
+
       this.panther = {
         group,
         surfboard,
@@ -8136,6 +8646,18 @@
           workout: propWorkout
         }
       };
+      this.syncArcadeCosmetics(Array.from(this.arcadeCosmeticEquipped || []));
+    }
+
+    syncArcadeCosmetics(equippedIds = []) {
+      this.arcadeCosmeticEquipped = new Set(equippedIds || []);
+      if (!this.arcadeCosmetics) return;
+      if (this.arcadeCosmetics.crown) {
+        this.arcadeCosmetics.crown.visible = this.arcadeCosmeticEquipped.has("arc-crown");
+      }
+      if (this.arcadeCosmetics.aura) {
+        this.arcadeCosmetics.aura.visible = this.arcadeCosmeticEquipped.has("arc-aura");
+      }
     }
 
     _getBridgeCoord(x, z, island) {
@@ -8204,6 +8726,26 @@
         if (islH > -Infinity) {
           onLand = true;
           onIsland = island;
+        }
+      }
+
+      // 3. 嘉年華遊樂城浮島（東向）與燈籠木棧橋
+      const arcadeH = this._evalArcadeIslandHeight(x, z);
+      if (arcadeH >= 0.25 && arcadeH >= maxGround) {
+        maxGround = arcadeH;
+        surfaceType = "arcade";
+        bridgeId = null;
+        onLand = true;
+      }
+      if (allowBridge) {
+        const abc = this._evalArcadeBridgeCoord(x, z);
+        if (abc.proj >= abc.startDist && abc.proj <= abc.endDist && Math.abs(abc.signedPerp) <= 1.28) {
+          if (abc.bridgeY >= maxGround) {
+            maxGround = abc.bridgeY;
+            surfaceType = "bridge";
+            bridgeId = "arcade";
+          }
+          onLand = true;
         }
       }
 
@@ -8454,6 +8996,10 @@
         this.callbacks.onSelectIsland(target.islandId);
         return true;
       }
+      if (target.type === "arcade" && this.callbacks.onOpenArcade) {
+        this.callbacks.onOpenArcade();
+        return true;
+      }
       if (target.type === "hub" && this.callbacks.onSelectHub) {
         this.callbacks.onSelectHub();
         return true;
@@ -8693,6 +9239,8 @@
         }
         if (nearIsl) {
           nextSpot = { type: "island", islandId: nearIsl.id, label: `🏝️ 登島：${nearIsl.name}` };
+        } else if (this._evalArcadeIslandHeight(ps.x, ps.z) >= 1.8) {
+          nextSpot = { type: "arcade", label: "🎪 進入喵喵小魚乾遊樂城" };
         } else if (Math.hypot(ps.x, ps.z) < 4.5) {
           nextSpot = { type: "hub", label: "🐾 自強廣場：簽到 / 建島" };
         }
@@ -9327,6 +9875,24 @@
         this.labelsContainer.appendChild(el);
         this.labelEls.set(island.id, el);
       });
+
+      const arcEl = document.createElement("button");
+      arcEl.type = "button";
+      arcEl.className = "island-map-label arcade-floating-label";
+      arcEl.style.setProperty("--island-color", "#e11d48");
+      arcEl.innerHTML = `
+        <span class="label-badge">🎪 嘉年華賽場</span>
+        <strong class="label-title">喵喵遊樂城</strong>
+        <span class="label-stats">🏁 賽跑・🎰 拉霸・🃏 雙倍</span>
+      `;
+      arcEl.addEventListener("click", (e) => {
+        e.stopPropagation();
+        if (this.callbacks.onOpenArcade) {
+          this.callbacks.onOpenArcade();
+        }
+      });
+      this.labelsContainer.appendChild(arcEl);
+      this.arcadeLabelEl = arcEl;
     }
 
     refreshAllStates() {
@@ -9527,6 +10093,459 @@
       this.isTweening = true;
     }
 
+    flyToArcade() {
+      if (this.activeActivity) {
+        this.stopPantherActivity(true);
+        if (this.callbacks.onStopActivity) this.callbacks.onStopActivity();
+      }
+      this.selectedIslandId = null;
+      this.boatMode = "auto";
+      this._orbitHoldUntil = 0;
+      if (this.cameraMode !== "arcadeRace") {
+        this.cameraMode = "follow";
+      }
+      const ps = this.pantherState;
+      ps.x = 47.5;
+      ps.z = 4.0;
+      const surf = this._getSurfaceInfoAt(ps.x, ps.z, false);
+      ps.groundY = surf.groundY;
+      ps.y = surf.groundY;
+      ps.vy = 0;
+      ps.onGround = true;
+      ps.onWater = false;
+      ps.onBridgeId = null;
+      ps.autoTarget = null;
+      ps.boostTimer = 0;
+      ps.faceX = 0;
+      ps.faceZ = -1;
+      ps.faceAngle = Math.PI;
+      ps.dir = "back";
+      if (this.panther) {
+        this.panther.group.position.set(ps.x, ps.y, ps.z);
+        this.panther.surfboard.visible = false;
+        this.panther.shadowMesh.position.set(ps.x, ps.y + 0.04, ps.z);
+        this._setPantherEmote("🎪 歡迎來到喵喵小魚乾遊樂城！", 2.4);
+      }
+      this._checkPantherProximity();
+      if (!this.isWebGL) return;
+
+      const THREE = window.THREE;
+      const { width, height } = this._getViewportSize();
+      const isMobile = width < height * 0.85;
+      this.cameraTargetPos = new THREE.Vector3(
+        49.4,
+        isMobile ? 12.2 : 10.6,
+        isMobile ? 18.2 : 15.6
+      );
+      this.controlsTargetPos = new THREE.Vector3(49.9, 2.4, 0.8);
+      this.isTweening = true;
+    }
+
+    _makeRaceCatFallback(colorHex) {
+      const THREE = window.THREE;
+      const g = new THREE.Group();
+      const mat = new THREE.MeshStandardMaterial({ color: colorHex || "#f59e0b", roughness: 0.45 });
+      const bellyMat = new THREE.MeshStandardMaterial({ color: "#fffbeb", roughness: 0.55 });
+      const body = new THREE.Mesh(new THREE.SphereGeometry(0.32, 12, 10), mat);
+      body.scale.set(1.0, 0.9, 1.3);
+      body.position.set(0, 0.34, 0);
+      const head = new THREE.Mesh(new THREE.SphereGeometry(0.28, 12, 10), mat);
+      head.position.set(0, 0.72, 0.14);
+      const muzzle = new THREE.Mesh(new THREE.SphereGeometry(0.11, 8, 8), bellyMat);
+      muzzle.position.set(0, 0.66, 0.38);
+      [-0.14, 0.14].forEach((ex) => {
+        const ear = new THREE.Mesh(new THREE.ConeGeometry(0.08, 0.18, 5), mat);
+        ear.position.set(ex, 0.98, 0.12);
+        g.add(ear);
+      });
+      const tail = new THREE.Mesh(new THREE.CylinderGeometry(0.04, 0.05, 0.42, 6), mat);
+      tail.position.set(0, 0.5, -0.34);
+      tail.rotation.x = -0.65;
+      g.add(body, head, muzzle, tail);
+      return g;
+    }
+
+    _makeRaceTagSprite(label, bgColor) {
+      const THREE = window.THREE;
+      const c = document.createElement("canvas");
+      c.width = 256;
+      c.height = 80;
+      const ctx = c.getContext("2d");
+      ctx.fillStyle = "rgba(15, 23, 42, 0.86)";
+      ctx.beginPath();
+      ctx.roundRect(10, 10, 236, 60, 28);
+      ctx.fill();
+      ctx.strokeStyle = bgColor || "#ffd32a";
+      ctx.lineWidth = 5;
+      ctx.stroke();
+      ctx.fillStyle = "#ffffff";
+      ctx.font = 'bold 28px "Zen Maru Gothic", "Noto Sans TC", sans-serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(label, 128, 42);
+      const tex = new THREE.CanvasTexture(c);
+      tex.needsUpdate = true;
+      const mat = new THREE.SpriteMaterial({ map: tex, transparent: true, depthTest: false });
+      const sp = new THREE.Sprite(mat);
+      sp.scale.set(1.55, 0.48, 1);
+      return { sp, tex, mat };
+    }
+
+    startArcadeRace3D(racePlan, callbacks = {}) {
+      this.stopArcadeRace3D(true);
+      const laneZs = [-3.45, -1.95, -0.45, 1.05];
+      const startX = 40.2;
+      const finishX = 59.5;
+      const trackY = 2.68;
+
+      const runners = (racePlan && racePlan.racers ? racePlan.racers : []).slice(0, 4).map((r, idx) => {
+        const events = (r.events || []).map((ev) => ({ ...ev, triggered: false }));
+        return {
+          idx,
+          key: r.key,
+          name: r.name,
+          emoji: r.emoji || "🐱",
+          color: r.color || "#ffd32a",
+          baseSpeed: r.baseSpeed || 1.0,
+          earlyBias: r.earlyBias || 1.0,
+          lateBias: r.lateBias || 1.0,
+          volatility: r.volatility || 0.16,
+          pityBonus: r.pityBonus || 1.0,
+          phaseSeed: r.phaseSeed || idx * 1.9 + 0.7,
+          events,
+          activeEffect: null,
+          effectTimer: 0,
+          x: startX,
+          z: laneZs[idx],
+          finishedAt: null,
+          mesh: null,
+          ringMat: null,
+          ringGeo: null,
+          tagTex: null,
+          tagMat: null
+        };
+      });
+
+      let rootGroup = null;
+      if (this.isWebGL && window.THREE) {
+        const THREE = window.THREE;
+        rootGroup = new THREE.Group();
+        runners.forEach((ru, idx) => {
+          const holder = new THREE.Group();
+          holder.position.set(ru.x, trackY, ru.z);
+
+          const variant = (this.catVariantMap && (this.catVariantMap[ru.key] || this.catVariantMap.default)) || null;
+          let catModel;
+          if (variant) {
+            catModel = this._cloneSkinnedScene(variant);
+            catModel.scale.multiplyScalar(0.84);
+          } else {
+            catModel = this._makeRaceCatFallback(ru.color);
+          }
+          catModel.rotation.y = Math.PI / 2;
+          holder.add(catModel);
+
+          const ringGeo = new THREE.RingGeometry(0.42, 0.56, 20);
+          const ringMat = this._disableOutline(
+            new THREE.MeshBasicMaterial({ color: ru.color, transparent: true, opacity: 0.88, side: THREE.DoubleSide })
+          );
+          const ring = new THREE.Mesh(ringGeo, ringMat);
+          ring.rotation.x = -Math.PI / 2;
+          ring.position.y = 0.03;
+          holder.add(ring);
+
+          const tag = this._makeRaceTagSprite(`${["①", "②", "③", "④"][idx]} ${ru.name.slice(0, 4)}`, ru.color);
+          tag.sp.position.set(0, 1.56, 0);
+          holder.add(tag.sp);
+
+          ru.mesh = holder;
+          ru.ringGeo = ringGeo;
+          ru.ringMat = ringMat;
+          ru.tagTex = tag.tex;
+          ru.tagMat = tag.mat;
+          rootGroup.add(holder);
+        });
+        this.scene.add(rootGroup);
+
+        // 將主角移動至觀賽台邊緣並鎖定鏡頭進入賽道轉播模式
+        if (this.pantherState && this.panther) {
+          this.pantherState.x = 48.0;
+          this.pantherState.z = 3.8;
+          const surf = this._getSurfaceInfoAt(48.0, 3.8, false);
+          this.pantherState.groundY = surf.groundY;
+          this.pantherState.y = surf.groundY;
+          this.pantherState.faceAngle = Math.PI;
+          this.panther.group.position.set(48.0, surf.groundY, 3.8);
+          this.panther.shadowMesh.position.set(48.0, surf.groundY + 0.04, 3.8);
+          this.doPantherAction("cheer");
+        }
+        if (this.arcadeRaceGateBar) {
+          this.arcadeRaceGateBar.position.y = 2.6 + 0.52;
+        }
+        this.cameraMode = "arcadeRace";
+        this.isTweening = false;
+        this._orbitHoldUntil = 0;
+      }
+
+      this.arcadeRace = {
+        phase: "countdown",
+        timer: 0,
+        countdownSec: 1.05,
+        finishHoldSec: 1.25,
+        finishTimer: 0,
+        tickAccum: 0,
+        fxAccum: 0,
+        startX,
+        finishX,
+        trackY,
+        runners,
+        finishedOrder: [],
+        lastLog: "🏁 4 隻貓咪選手已進場就位，準備起跑！",
+        rootGroup,
+        onTick: callbacks.onTick || null,
+        onFinish: callbacks.onFinish || null,
+        completed: false
+      };
+
+      if (this.arcadeRace.onTick) {
+        this.arcadeRace.onTick({
+          phase: "countdown",
+          countdownLeft: 1.05,
+          standings: runners.map((r) => ({ idx: r.idx, key: r.key, name: r.name, emoji: r.emoji, color: r.color, progress: 0 })),
+          logText: this.arcadeRace.lastLog
+        });
+      }
+    }
+
+    skipArcadeRace3D() {
+      const race = this.arcadeRace;
+      if (!race || race.completed) return;
+      if (race.phase === "countdown") {
+        race.phase = "running";
+        race.timer = 0;
+        if (this.arcadeRaceGateBar) this.arcadeRaceGateBar.position.y = 2.6 + 1.88;
+      }
+      let guard = 0;
+      while (this.arcadeRace && !this.arcadeRace.completed && guard < 360) {
+        this._stepArcadeRaceSim(0.05, true);
+        guard++;
+      }
+    }
+
+    stopArcadeRace3D(silent = false) {
+      const race = this.arcadeRace;
+      if (!race) return;
+      if (race.rootGroup && this.scene) {
+        this.scene.remove(race.rootGroup);
+      }
+      race.runners.forEach((ru) => {
+        if (ru.ringGeo) ru.ringGeo.dispose();
+        if (ru.ringMat) ru.ringMat.dispose();
+        if (ru.tagTex) ru.tagTex.dispose();
+        if (ru.tagMat) ru.tagMat.dispose();
+      });
+      if (this.arcadeRaceGateBar) {
+        this.arcadeRaceGateBar.position.y = 2.6 + 0.52;
+      }
+      this.arcadeRace = null;
+      if (this.cameraMode === "arcadeRace") {
+        this.cameraMode = "follow";
+      }
+      if (!silent && this.isWebGL && this.pantherState) {
+        this.flyToArcade();
+      }
+    }
+
+    _stepArcadeRaceSim(dt, fastForward = false) {
+      const race = this.arcadeRace;
+      if (!race || race.completed) return;
+
+      const span = Math.max(1, race.finishX - race.startX);
+      race.timer += dt;
+
+      if (race.phase === "countdown") {
+        if (this.arcadeRaceGateBar) {
+          const openRatio = Math.max(0, (race.timer - race.countdownSec * 0.72) / (race.countdownSec * 0.28));
+          this.arcadeRaceGateBar.position.y = 2.6 + 0.52 + openRatio * 1.35;
+        }
+        if (race.timer >= race.countdownSec) {
+          race.phase = "running";
+          race.timer = 0;
+          race.lastLog = "📯 閘門開啟！四隻喵咪全力衝出起跑線！";
+          if (this.arcadeRaceGateBar) this.arcadeRaceGateBar.position.y = 2.6 + 1.88;
+        }
+      } else if (race.phase === "running") {
+        race.fxAccum += dt;
+        race.runners.forEach((ru) => {
+          if (ru.finishedAt !== null) {
+            if (ru.mesh) {
+              const hop = Math.abs(Math.sin(race.timer * 10 + ru.idx)) * 0.28;
+              ru.mesh.position.y = race.trackY + hop;
+            }
+            return;
+          }
+          const frac = Math.max(0, Math.min(1, (ru.x - race.startX) / span));
+          ru.events.forEach((ev) => {
+            if (!ev.triggered && frac >= ev.atFrac) {
+              ev.triggered = true;
+              ru.activeEffect = ev;
+              ru.effectTimer = ev.dur || 1.3;
+              race.lastLog = ev.msg || `${ru.name}：${ev.tag}`;
+              if (!fastForward && this.isWebGL && ru.mesh) {
+                this._spawnWorldFX(ru.x, race.trackY + 0.65, ru.z, 14, [ev.color || "#ffd32a", "#ffffff"]);
+              }
+            }
+          });
+
+          if (ru.effectTimer > 0) {
+            ru.effectTimer = Math.max(0, ru.effectTimer - dt);
+            if (ru.effectTimer === 0) ru.activeEffect = null;
+          }
+
+          const bias = ru.earlyBias + (ru.lateBias - ru.earlyBias) * frac;
+          const wave = 1 + Math.sin(race.timer * 3.1 + ru.phaseSeed) * ru.volatility;
+          const effMult = ru.activeEffect ? ru.activeEffect.mult : 1.0;
+          const vx = Math.max(1.15, 2.52 * ru.baseSpeed * bias * wave * effMult * ru.pityBonus);
+          ru.x += vx * dt;
+
+          if (ru.mesh) {
+            const hopSpeed = 12 * effMult;
+            const hopH = Math.abs(Math.sin(race.timer * hopSpeed + ru.idx * 0.9)) * (effMult > 1.1 ? 0.24 : 0.14);
+            const wobbleZ = ru.activeEffect && ru.activeEffect.type === "stumble" ? Math.sin(race.timer * 18) * 0.12 : 0;
+            ru.mesh.position.set(ru.x, race.trackY + hopH, ru.z + wobbleZ);
+          }
+
+          if (ru.x >= race.finishX) {
+            ru.x = race.finishX + (4 - race.finishedOrder.length) * 0.18;
+            ru.finishedAt = race.timer;
+            race.finishedOrder.push(ru.idx);
+            if (race.finishedOrder.length === 1) {
+              race.lastLog = `🏆 ${ru.emoji} ${ru.name} 率先衝破終點線奪冠！！`;
+              race.phase = "finishing";
+              race.finishTimer = 0;
+              if (!fastForward && this.isWebGL) {
+                this._spawnWorldFX(race.finishX, race.trackY + 2.4, -1.2, 34, ["#ffd32a", "#fb7185", "#38bdf8", "#34d399"]);
+              }
+            }
+          }
+        });
+      } else if (race.phase === "finishing") {
+        race.finishTimer += dt;
+        race.runners.forEach((ru) => {
+          if (ru.finishedAt === null) {
+            const frac = Math.max(0, Math.min(1, (ru.x - race.startX) / span));
+            const bias = ru.earlyBias + (ru.lateBias - ru.earlyBias) * frac;
+            ru.x += 2.35 * ru.baseSpeed * bias * dt;
+            if (ru.x >= race.finishX) {
+              ru.finishedAt = race.timer + race.finishTimer;
+              race.finishedOrder.push(ru.idx);
+            }
+            if (ru.mesh) {
+              ru.mesh.position.set(ru.x, race.trackY + Math.abs(Math.sin(race.timer * 12 + ru.idx)) * 0.14, ru.z);
+            }
+          } else if (ru.idx === race.finishedOrder[0] && ru.mesh) {
+            ru.mesh.position.y = race.trackY + Math.abs(Math.sin(race.finishTimer * 11)) * 0.45;
+          }
+        });
+
+        if (!fastForward && this.isWebGL && Math.floor((race.finishTimer - dt) / 0.4) !== Math.floor(race.finishTimer / 0.4)) {
+          this._spawnWorldFX(
+            race.finishX - 0.8 + (Math.random() - 0.5) * 2.5,
+            race.trackY + 2.6,
+            -1.2 + (Math.random() - 0.5) * 4.5,
+            24,
+            ["#ffd32a", "#f43f5e", "#38bdf8", "#a855f7"]
+          );
+        }
+
+        if (fastForward || race.finishTimer >= race.finishHoldSec) {
+          race.completed = true;
+          const seen = new Set(race.finishedOrder);
+          const remaining = race.runners
+            .filter((r) => !seen.has(r.idx))
+            .sort((a, b) => b.x - a.x)
+            .map((r) => r.idx);
+          const finalOrder = race.finishedOrder.concat(remaining);
+          const cb = race.onFinish;
+          const winnerLane = finalOrder[0];
+          if (cb) {
+            cb({
+              ranking: finalOrder,
+              winnerLane,
+              logText: race.lastLog
+            });
+          }
+          return;
+        }
+      }
+
+      if (!fastForward) {
+        race.tickAccum += dt;
+        if (race.tickAccum >= 0.1 && race.onTick) {
+          race.tickAccum = 0;
+          const standings = [...race.runners]
+            .sort((a, b) => {
+              if (a.finishedAt !== null && b.finishedAt !== null) return a.finishedAt - b.finishedAt;
+              if (a.finishedAt !== null) return -1;
+              if (b.finishedAt !== null) return 1;
+              return b.x - a.x;
+            })
+            .map((r) => ({
+              idx: r.idx,
+              key: r.key,
+              name: r.name,
+              emoji: r.emoji,
+              color: r.color,
+              progress: Math.max(0, Math.min(100, Math.round(((r.x - race.startX) / span) * 100))),
+              effectTag: r.activeEffect ? r.activeEffect.tag : ""
+            }));
+          race.onTick({
+            phase: race.phase,
+            countdownLeft: Math.max(0, race.countdownSec - race.timer),
+            standings,
+            logText: race.lastLog
+          });
+        }
+      }
+    }
+
+    _updateArcadeRace(dt) {
+      const race = this.arcadeRace;
+      if (!race || race.completed) return;
+      this._stepArcadeRaceSim(dt, false);
+      if (!this.arcadeRace || !this.isWebGL || !this.controls || !window.THREE) return;
+
+      const THREE = window.THREE;
+      const leadX = Math.min(58.4, Math.max(...this.arcadeRace.runners.map((r) => r.x)));
+      const { width, height } = this._getViewportSize();
+      const isMobile = width < height * 0.85;
+      const desiredTarget = new THREE.Vector3(Math.min(58.2, leadX + 1.5), 3.35, -1.05);
+      const desiredCam = new THREE.Vector3(
+        leadX - (isMobile ? 4.4 : 3.4),
+        isMobile ? 9.8 : 7.8,
+        isMobile ? 11.4 : 8.8
+      );
+      this.controls.target.lerp(desiredTarget, 0.14);
+      this.camera.position.lerp(desiredCam, 0.12);
+    }
+
+    playArcadeCelebration(isBigWin = false) {
+      const ps = this.pantherState;
+      if (this.isWebGL && ps) {
+        const colors = isBigWin
+          ? ["#ffd32a", "#fb7185", "#38bdf8", "#a855f7", "#34d399"]
+          : ["#ffd32a", "#38bdf8", "#fde047"];
+        this._spawnWorldFX(ps.x, ps.y + 2.2, ps.z, isBigWin ? 42 : 22, colors);
+        if (this.arcadeGroup) {
+          this._spawnWorldFX(50, 5.2, 2.2, isBigWin ? 36 : 18, colors);
+        }
+      }
+      this.doPantherAction(isBigWin ? "dance" : "cheer");
+      if (isBigWin) {
+        this._setPantherEmote("🎉 大獎降臨！小魚乾噴泉！", 2.8);
+      }
+    }
+
     _handlePointerClick(e) {
       if (!this.raycaster || !this.camera) return;
       const rect = this.renderer.domElement.getBoundingClientRect();
@@ -9586,6 +10605,10 @@
           this.callbacks.onSelectHub(Boolean(hit.isHubCat));
           return;
         }
+        if (hit && hit.isArcade && this.callbacks.onOpenArcade) {
+          this.callbacks.onOpenArcade();
+          return;
+        }
         if (hit && hit.isCat && this.callbacks.onPetCat) {
           this.callbacks.onPetCat(hit.islandId);
           return;
@@ -9641,6 +10664,12 @@
           el.style.opacity = "1";
           el.style.pointerEvents = "auto";
         });
+        if (this.arcadeLabelEl) {
+          const ap = this._project2D(50, 0, width, height);
+          this.arcadeLabelEl.style.transform = `translate(-50%, -100%) translate(${ap.x}px, ${ap.y - 28}px)`;
+          this.arcadeLabelEl.style.opacity = this.cameraMode === "arcadeRace" ? "0" : "1";
+          this.arcadeLabelEl.style.pointerEvents = this.cameraMode === "arcadeRace" ? "none" : "auto";
+        }
         return;
       }
 
@@ -9648,7 +10677,7 @@
       const tempVec = new THREE.Vector3();
       const hideOffscreen = this.cameraMode === "follow" || width <= 780;
       const onOpenSeaOrBridge = Boolean(this.pantherState && (this.pantherState.onBridgeId || this.pantherState.onWater));
-      const hideAllNeighborLabels = this.cameraMode === "follow" && !onOpenSeaOrBridge;
+      const hideAllNeighborLabels = this.cameraMode === "arcadeRace" || (this.cameraMode === "follow" && !onOpenSeaOrBridge);
       this.islandsData.forEach((island) => {
         const el = this.labelEls.get(island.id);
         if (!el) return;
@@ -9680,6 +10709,31 @@
         el.style.opacity = "1";
         el.style.pointerEvents = "auto";
       });
+
+      if (this.arcadeLabelEl) {
+        const onArcadeDeck = Boolean(this.pantherState && this._evalArcadeIslandHeight(this.pantherState.x, this.pantherState.z) >= 1.8);
+        if (hideAllNeighborLabels || (this.cameraMode === "follow" && onArcadeDeck)) {
+          this.arcadeLabelEl.style.opacity = "0";
+          this.arcadeLabelEl.style.pointerEvents = "none";
+        } else {
+          tempVec.set(50, 8.8, 0);
+          tempVec.project(this.camera);
+          if (tempVec.z > 1 || (hideOffscreen && (Math.abs(tempVec.x) > 0.92 || Math.abs(tempVec.y) > 0.88))) {
+            this.arcadeLabelEl.style.opacity = "0";
+            this.arcadeLabelEl.style.pointerEvents = "none";
+          } else {
+            let ax = (tempVec.x * 0.5 + 0.5) * width;
+            let ay = (-tempVec.y * 0.5 + 0.5) * height;
+            if (this.selectedIslandId === null && !hideOffscreen) {
+              ax = Math.min(Math.max(ax, 76), Math.max(width - 76, 76));
+              ay = Math.min(Math.max(ay, 132), Math.max(height - 98, 132));
+            }
+            this.arcadeLabelEl.style.transform = `translate(-50%, -50%) translate(${ax}px, ${ay}px)`;
+            this.arcadeLabelEl.style.opacity = "1";
+            this.arcadeLabelEl.style.pointerEvents = "auto";
+          }
+        }
+      }
 
       if (this.catSpeechEl) {
         const sp = this.catSpeech;
@@ -9991,6 +11045,16 @@
 
         // Controllable Nanshan Panther Physics, Terrain Conformity & Animation
         this._updatePanther(dt);
+        if (this.arcadeCosmetics) {
+          if (this.arcadeCosmetics.aura && this.arcadeCosmetics.aura.visible) {
+            this.arcadeCosmetics.aura.rotation.y += dt * 1.45;
+            this.arcadeCosmetics.aura.position.y = Math.sin(this.clockTime * 3.0) * 0.04;
+          }
+          if (this.arcadeCosmetics.crown && this.arcadeCosmetics.crown.visible) {
+            this.arcadeCosmetics.crown.position.y = 1.82 + Math.sin(this.clockTime * 3.6) * 0.025;
+          }
+        }
+        this._updateArcadeRace(dt);
 
         if (this.intelGuideBeam && this.intelGuideBeam.visible) {
           if (this.clockTime > (this.intelGuideUntil || 0)) {
@@ -10107,6 +11171,7 @@
         this._renderScene();
       } else if (this.fallbackCtx) {
         this._updatePanther(dt);
+        this._updateArcadeRace(dt);
         this._draw2DFallback();
       }
 
@@ -10191,34 +11256,32 @@
         // 橋樑實體護欄＆海橋隔離物理：在橋上受左右護欄限制不落海；在海上不能從側面/跳躍上橋
         const fromBridge = (bc, proj, perp) => ({
           x: bc.dxAxis * proj - bc.dzAxis * perp,
-          z: bc.dzAxis * proj + bc.dxAxis * perp
+          z: (bc.baseZ || 0) + bc.dzAxis * proj + bc.dxAxis * perp
         });
         if (ps.onBridgeId) {
-          const bridgeIsl = this.islandsData.find((i) => i.id === ps.onBridgeId);
-          if (bridgeIsl) {
-            const bNext = this._getBridgeCoord(nextX, nextZ, bridgeIsl);
-            if (bNext.proj >= bNext.startDist - 0.25 && bNext.proj <= bNext.endDist + 0.25) {
-              const clampedPerp = Math.max(-0.92, Math.min(0.92, bNext.signedPerp));
-              const pt = fromBridge(bNext, bNext.proj, clampedPerp);
-              nextX = pt.x;
-              nextZ = pt.z;
-            } else {
-              ps.onBridgeId = null;
-            }
+          const bNext = this._getBridgeCoordById(nextX, nextZ, ps.onBridgeId);
+          if (bNext && bNext.proj >= bNext.startDist - 0.25 && bNext.proj <= bNext.endDist + 0.25) {
+            const clampedPerp = Math.max(-0.92, Math.min(0.92, bNext.signedPerp));
+            const pt = fromBridge(bNext, bNext.proj, clampedPerp);
+            nextX = pt.x;
+            nextZ = pt.z;
           } else {
             ps.onBridgeId = null;
           }
         }
         if (!ps.onBridgeId) {
-          for (const isl of this.islandsData) {
-            const bPrev = this._getBridgeCoord(prevX, prevZ, isl);
-            const bNext = this._getBridgeCoord(nextX, nextZ, isl);
+          const allBridgeIds = this._getAllBridgeIds();
+          for (let bi = 0; bi < allBridgeIds.length; bi++) {
+            const bid = allBridgeIds[bi];
+            const bPrev = this._getBridgeCoordById(prevX, prevZ, bid);
+            const bNext = this._getBridgeCoordById(nextX, nextZ, bid);
+            if (!bPrev || !bNext) continue;
             if (bNext.proj >= bNext.startDist && bNext.proj <= bNext.endDist && Math.abs(bNext.signedPerp) <= 1.55) {
               const underBridgeClearance = ps.y + 1.85 < bNext.bridgeY - 0.35;
               const fromLand = !surfInfoBefore.onWater && !ps.jumpedFromWater;
               const viaEndGate = (bPrev.proj <= bNext.startDist + 1.2 || bPrev.proj >= bNext.endDist - 1.2) && Math.abs(bNext.signedPerp) <= 1.15;
               if (fromLand && viaEndGate && !underBridgeClearance) {
-                ps.onBridgeId = isl.id;
+                ps.onBridgeId = bid;
                 const clampedPerp = Math.max(-0.92, Math.min(0.92, bNext.signedPerp));
                 const pt = fromBridge(bNext, bNext.proj, clampedPerp);
                 nextX = pt.x;
@@ -10291,9 +11354,10 @@
         ps.vy -= 28 * dt;
         ps.y += ps.vy * dt;
         if (!ps.onBridgeId && ps.vy > 0) {
-          for (let i = 0; i < this.islandsData.length; i++) {
-            const b = this._getBridgeCoord(ps.x, ps.z, this.islandsData[i]);
-            if (b.proj >= b.startDist && b.proj <= b.endDist && Math.abs(b.signedPerp) <= 1.45) {
+          const allBridgeIds = this._getAllBridgeIds();
+          for (let i = 0; i < allBridgeIds.length; i++) {
+            const b = this._getBridgeCoordById(ps.x, ps.z, allBridgeIds[i]);
+            if (b && b.proj >= b.startDist && b.proj <= b.endDist && Math.abs(b.signedPerp) <= 1.45) {
               if (prevY + 1.85 <= b.bridgeY && ps.y + 1.85 > b.bridgeY - 0.25) {
                 ps.y = Math.min(ps.y, b.bridgeY - 2.1);
                 ps.vy = Math.min(0, ps.vy);
@@ -10590,8 +11654,8 @@
       this.panther.shadowMesh.scale.setScalar(shadowScale);
       this.panther.shadowMat.opacity = Math.max(0.14, 0.42 - heightAboveGround * 0.06);
 
-      if (moved && this.isTweening) this.isTweening = false;
-      if ((moved || this.cameraMode === "follow") && this.controls && !this.isTweening) {
+      if (moved && this.isTweening && this.cameraMode !== "arcadeRace") this.isTweening = false;
+      if (this.cameraMode !== "arcadeRace" && (moved || this.cameraMode === "follow") && this.controls && !this.isTweening) {
         const oldT = this.controls.target.clone();
         const desiredT = new THREE.Vector3(ps.x, ps.y + 2.02, ps.z);
         this.controls.target.lerp(desiredT, moved ? 0.30 : 0.14);
@@ -10745,6 +11809,26 @@
         ctx.lineTo(ip.x, ip.y);
         ctx.stroke();
       });
+
+      // East bridge + 2D Carnival Arcade Island fallback
+      const arcPos = this._project2D(50, 0, w, h);
+      ctx.beginPath();
+      ctx.moveTo(hubPos.x, hubPos.y);
+      ctx.lineTo(arcPos.x, arcPos.y);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.ellipse(arcPos.x, arcPos.y, 30, 20, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#e11d48";
+      ctx.fill();
+      if (this.arcadeRace && this.arcadeRace.runners) {
+        this.arcadeRace.runners.forEach((ru, i) => {
+          const rp = this._project2D(ru.x, ru.z, w, h);
+          ctx.beginPath();
+          ctx.arc(rp.x, rp.y, 5, 0, Math.PI * 2);
+          ctx.fillStyle = ru.color || "#ffd32a";
+          ctx.fill();
+        });
+      }
 
       // Central Nanshan Hub
       ctx.beginPath();

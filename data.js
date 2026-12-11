@@ -1752,5 +1752,167 @@ window.ISLAND_DATA = {
       rotY: 0.385,
       localPos: { x: 9.2, z: 22.0 }
     }
-  ]
+  ],
+
+  /* ==================== 🎪 喵喵小魚乾遊樂城（DQ 風格三合一＋防沉迷護欄） ==================== */
+  arcadeConfig: {
+    dailyFreeTickets: 3,
+    maxTickets: 12,
+    betChoices: [1, 3, 5, 10],
+    maxBet: 10,
+    slotCost: 2,
+    dailyNetWinCap: 40,
+    luckyPityTarget: 5,
+    doubleUpSec: 20,
+    ticketRewards: {
+      checkPoint: 1,
+      quizPass: 2,
+      wrongDrillFix: 1,
+      pomodoroComplete: 2
+    },
+    racers: [
+      {
+        key: "ragdoll",
+        name: "史珂布偶貓",
+        emoji: "🎀",
+        islandId: "history",
+        islandLabel: "歷史探究島",
+        color: "#f59e0b",
+        styleTag: "穩定巡航型",
+        baseSpeed: 1.0,
+        earlyBias: 0.98,
+        lateBias: 1.05,
+        volatility: 0.14,
+        insiderHot: "🎀 情報：史珂把史料順過一遍，中後段配速穩到不科學！",
+        insiderSleepy: "🎀 情報：史珂一直在看懷錶，前半段可能會慢熱走神喔。"
+      },
+      {
+        key: "white",
+        name: "墨言白貓",
+        emoji: "🏮",
+        islandId: "chinese",
+        islandLabel: "國文島",
+        color: "#f43f5e",
+        styleTag: "後段爆發型",
+        baseSpeed: 0.99,
+        earlyBias: 0.92,
+        lateBias: 1.14,
+        volatility: 0.18,
+        insiderHot: "🏮 情報：墨言唸完文言文氣場全開，最後 1/3 衝刺超兇！",
+        insiderSleepy: "🏮 情報：墨言剛寫完長篇筆記手有點痠，起步容易慢半拍。"
+      },
+      {
+        key: "calico",
+        name: "鹿鳴三花貓",
+        emoji: "⚖️",
+        islandId: "civics",
+        islandLabel: "公民社會島",
+        color: "#fb923c",
+        styleTag: "起步爆衝型",
+        baseSpeed: 1.01,
+        earlyBias: 1.15,
+        lateBias: 0.95,
+        volatility: 0.2,
+        insiderHot: "⚖️ 情報：鹿鳴算準邊際效益一開閘就彈出去，爆發力極強！",
+        insiderSleepy: "⚖️ 情報：鹿鳴在分析市場失靈算太久，尾段續航可能下降。"
+      },
+      {
+        key: "tuxedo",
+        name: "艾莉賓士貓",
+        emoji: "⛩️",
+        islandId: "english",
+        islandLabel: "英文島",
+        color: "#38bdf8",
+        styleTag: "節奏控場型",
+        baseSpeed: 1.0,
+        earlyBias: 1.02,
+        lateBias: 1.02,
+        volatility: 0.12,
+        insiderHot: "⛩️ 情報：艾莉把文法連接詞背得滾瓜爛熟，全程流暢零失誤！",
+        insiderSleepy: "⛩️ 情報：艾莉今天戴了重單字卡，轉彎容易微幅減速。"
+      },
+      {
+        key: "geo",
+        name: "阿岳探險橘貓",
+        emoji: "🌋",
+        islandId: "geography",
+        islandLabel: "地理島",
+        color: "#10b981",
+        styleTag: "全地形耐熱型",
+        baseSpeed: 0.99,
+        earlyBias: 1.0,
+        lateBias: 1.06,
+        volatility: 0.19,
+        insiderHot: "🌋 情報：阿岳測出今天吹順風，指北針一路指向終點線！",
+        insiderSleepy: "🌋 情報：阿岳沿途想停下來畫等高線，小心蝴蝶分心。"
+      },
+      {
+        key: "pirate",
+        name: "海盜船長貓",
+        emoji: "🏴‍☠️",
+        islandId: "listening",
+        islandLabel: "英聽島",
+        color: "#a855f7",
+        styleTag: "順風奇襲型",
+        baseSpeed: 0.98,
+        earlyBias: 1.08,
+        lateBias: 1.01,
+        volatility: 0.24,
+        insiderHot: "🏴‍☠️ 情報：船長耳力滿點聽見起跑哨聲先偷跑半個身位！",
+        insiderSleepy: "🏴‍☠️ 情報：船長剛下帆船還有點暈浪，波動幅度超大。"
+      },
+      {
+        key: "salmon",
+        name: "櫻鮭貓福",
+        emoji: "🍣",
+        islandId: "ocean",
+        islandLabel: "海域跨科",
+        color: "#ec4899",
+        styleTag: "奇蹟黑馬型",
+        baseSpeed: 0.97,
+        earlyBias: 0.9,
+        lateBias: 1.2,
+        volatility: 0.28,
+        insiderHot: "🍣 情報：櫻鮭貓福吞了一整顆大滿貫壽司，隨時上演終點逆轉！",
+        insiderSleepy: "🍣 情報：櫻鮭貓福想回海裡仰漂放空，高倍率高風險喔。"
+      }
+    ],
+    raceEvents: [
+      { type: "boost", tag: "🌿 貓薄荷暴衝", mult: 1.48, dur: 1.45, color: "#34d399", msg: "{name} 撿到貓薄荷瞬間暴衝！" },
+      { type: "boost", tag: "⚡ 學霸氣場加速", mult: 1.36, dur: 1.5, color: "#ffd32a", msg: "{name} 開啟考點共鳴光環加速超車！" },
+      { type: "stumble", tag: "🦋 追蝴蝶分心", mult: 0.62, dur: 1.3, color: "#38bdf8", msg: "{name} 被海風蝴蝶吸引歪了一下…" },
+      { type: "stumble", tag: "💤 曬太陽打盹", mult: 0.56, dur: 1.2, color: "#f472b6", msg: "{name} 突然原地伸懶腰差點睡著！" },
+      { type: "surge", tag: "🔥 終點衝刺魂", mult: 1.62, dur: 1.6, color: "#fb7185", msg: "{name} 看見終點旗幟全力爆發逆轉！" }
+    ],
+    slotSymbols: [
+      { id: "crown", icon: "👑", label: "自強皇冠", weight: 1, tripleMult: 12 },
+      { id: "trophy", icon: "🏆", label: "滿分金盃", weight: 2, tripleMult: 8 },
+      { id: "book", icon: "📚", label: "考點祕笈", weight: 3, tripleMult: 5 },
+      { id: "paw", icon: "🐾", label: "南山貓掌", weight: 4, tripleMult: 3 },
+      { id: "fish", icon: "🐟", label: "鮮味魚乾", weight: 5, tripleMult: 2 }
+    ],
+    rewards: [
+      {
+        id: "arc-crown",
+        name: "👑 自強冠軍王冠",
+        cost: 18,
+        kind: "cosmetic",
+        desc: "戴在南山豹頭頂的 3D 閃耀黃金王冠，走過哪座島都超有排面！"
+      },
+      {
+        id: "arc-aura",
+        name: "✨ 星輝榮耀光環",
+        cost: 25,
+        kind: "cosmetic",
+        desc: "在南山豹腳底緩緩旋轉的星輝光環與飄浮星點，讀書氣場直接拉滿！"
+      },
+      {
+        id: "arc-fireworks",
+        name: "🎆 群島派對煙火禮砲",
+        cost: 15,
+        kind: "action",
+        desc: "永久解鎖「派對煙火」技能！隨時點擊都能讓南山豹放煙火並開心熱舞！"
+      }
+    ]
+  }
 };

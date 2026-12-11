@@ -3079,3 +3079,404 @@ body.is-photo-mode .photo-mode-bar {
   opacity: 0.88;
   transition: none;
 }
+
+
+/* ==================== 🎪 喵喵小魚乾遊樂城（3D 競速＋拉霸＋Double Up） ==================== */
+.arcade-nav-btn {
+  background: linear-gradient(135deg, #fff1f2, #ffe4e6);
+  color: #be123c;
+  border-color: #fda4af;
+}
+
+.island-map-label.arcade-floating-label {
+  border-color: #e11d48;
+  background: linear-gradient(180deg, #fff8f8, #ffe8ee);
+}
+
+.island-map-label.arcade-floating-label .label-badge {
+  background: #e11d48;
+  color: #ffffff;
+}
+
+.arcade-modal-card {
+  width: min(920px, 100%);
+}
+
+.arcade-status-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  padding: 10px 12px;
+  border-radius: 14px;
+  background: linear-gradient(135deg, #fff8eb, #fff1f2);
+  border: 1.5px solid #fecdd3;
+  margin-bottom: 12px;
+}
+
+.arcade-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #ffffff;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  font-size: 12.5px;
+  font-weight: 800;
+  color: #1e293b;
+}
+
+.arcade-pill.is-gold {
+  background: #fef9c3;
+  border-color: #facc15;
+  color: #854d0e;
+}
+
+.arcade-pity-banner {
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: linear-gradient(135deg, #fef08a, #fde047);
+  color: #713f12;
+  font-size: 13px;
+  font-weight: 900;
+  margin-bottom: 12px;
+  border: 1.5px solid #eab308;
+}
+
+.arcade-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+
+.arcade-tab-btn {
+  flex: 1 1 110px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  border: 1.5px solid #e2e8f0;
+  background: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  color: #475569;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
+}
+
+.arcade-tab-btn.is-active {
+  background: linear-gradient(135deg, #e11d48, #be123c);
+  color: #ffffff;
+  border-color: #9f1239;
+  box-shadow: 0 4px 12px rgba(225, 29, 72, 0.24);
+}
+
+.arcade-section-bar {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.arcade-racer-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.arcade-racer-card {
+  position: relative;
+  text-align: left;
+  padding: 12px;
+  border-radius: 14px;
+  border: 2px solid #e2e8f0;
+  background: #ffffff;
+  cursor: pointer;
+  transition: transform 0.14s ease, border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.arcade-racer-card:hover {
+  transform: translateY(-2px);
+}
+
+.arcade-racer-card.is-selected {
+  border-color: #e11d48;
+  background: #fff1f2;
+  box-shadow: 0 0 0 3px rgba(225, 29, 72, 0.18);
+}
+
+.arcade-racer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.arcade-racer-lane {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-weight: 900;
+  font-size: 14px;
+  color: #0f172a;
+}
+
+.arcade-odds-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #fef3c7;
+  color: #92400e;
+  font-size: 12px;
+  font-weight: 900;
+}
+
+.arcade-racer-meta {
+  font-size: 12px;
+  color: #475569;
+  line-height: 1.45;
+}
+
+.arcade-intel-tip {
+  margin-top: 7px;
+  padding: 6px 8px;
+  border-radius: 9px;
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.arcade-intel-tip.is-unlocked {
+  background: #ecfdf5;
+  color: #065f46;
+  border: 1px solid #a7f3d0;
+}
+
+.arcade-intel-tip.is-locked {
+  background: #f8fafc;
+  color: #64748b;
+  border: 1px dashed #cbd5e1;
+}
+
+.arcade-bet-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px;
+  border-radius: 14px;
+  background: #f8fafc;
+  border: 1.5px solid #e2e8f0;
+}
+
+.arcade-bet-choices {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.arcade-bet-btn {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  font-weight: 800;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.arcade-bet-btn.is-active {
+  background: #fef08a;
+  border-color: #eab308;
+  color: #713f12;
+}
+
+.arcade-slot-machine {
+  padding: 18px 14px;
+  border-radius: 18px;
+  background: linear-gradient(180deg, #312e81, #1e1b4b);
+  color: #f8fafc;
+  text-align: center;
+  border: 3px solid #f59e0b;
+  box-shadow: 0 12px 28px rgba(30, 27, 75, 0.25);
+  margin-bottom: 12px;
+}
+
+.arcade-slot-reels {
+  display: flex;
+  justify-content: center;
+  gap: 12px;
+  margin: 14px auto;
+}
+
+.arcade-slot-reel {
+  width: 78px;
+  height: 82px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40px;
+  background: linear-gradient(180deg, #fffbeb, #fde68a);
+  color: #0f172a;
+  border-radius: 14px;
+  border: 3px solid #f59e0b;
+  box-shadow: inset 0 4px 8px rgba(0, 0, 0, 0.16);
+}
+
+.arcade-slot-reel.is-spinning {
+  animation: arcadeReelPulse 0.14s infinite alternate;
+}
+
+@keyframes arcadeReelPulse {
+  from { transform: translateY(-3px) scale(0.96); }
+  to { transform: translateY(3px) scale(1.03); }
+}
+
+.arcade-paytable {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+  font-size: 12px;
+  color: #e2e8f0;
+  margin-top: 10px;
+}
+
+.arcade-pay-chip {
+  padding: 3px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.arcade-result-card,
+.arcade-doubleup-card {
+  padding: 16px;
+  border-radius: 16px;
+  background: #ffffff;
+  border: 2px solid #f59e0b;
+  box-shadow: 0 8px 20px rgba(245, 158, 11, 0.14);
+}
+
+.arcade-timer-track {
+  width: 100%;
+  height: 8px;
+  border-radius: 999px;
+  background: #e2e8f0;
+  overflow: hidden;
+  margin: 8px 0 12px;
+}
+
+.arcade-timer-fill {
+  height: 100%;
+  background: linear-gradient(90deg, #ef4444, #f59e0b, #10b981);
+  transition: width 0.2s linear;
+}
+
+.arcade-rewards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 10px;
+}
+
+.arcade-reward-card {
+  padding: 12px;
+  border-radius: 14px;
+  background: #ffffff;
+  border: 1.5px solid #e2e8f0;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.arcade-race-hud {
+  position: fixed;
+  left: 50%;
+  bottom: 16px;
+  transform: translateX(-50%);
+  width: min(520px, calc(100vw - 24px));
+  padding: 10px 12px;
+  border-radius: 16px;
+  background: rgba(15, 23, 42, 0.92);
+  color: #f8fafc;
+  border: 2px solid #facc15;
+  box-shadow: 0 10px 28px rgba(15, 23, 42, 0.45);
+  z-index: 42;
+  display: none;
+}
+
+.arcade-race-hud.is-visible {
+  display: block;
+}
+
+.arcade-race-hud-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  margin-bottom: 8px;
+}
+
+.arcade-skip-btn {
+  padding: 4px 10px;
+  font-size: 12px;
+}
+
+.arcade-race-hud-lanes {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+
+.arcade-hud-lane {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 4px 7px;
+  font-size: 11.5px;
+}
+
+.arcade-hud-lane.is-picked {
+  border: 1px solid #facc15;
+  background: rgba(250, 204, 21, 0.16);
+}
+
+.arcade-hud-bar-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.15);
+  overflow: hidden;
+  margin-top: 3px;
+}
+
+.arcade-hud-bar-fill {
+  height: 100%;
+  border-radius: 999px;
+  transition: width 0.1s linear;
+}
+
+.arcade-race-hud-log {
+  font-size: 12px;
+  color: #fde68a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 640px) {
+  .arcade-slot-reel {
+    width: 64px;
+    height: 70px;
+    font-size: 32px;
+  }
+
+  .arcade-race-hud {
+    bottom: 76px;
+    width: calc(100vw - 16px);
+  }
+}

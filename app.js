@@ -59,6 +59,14 @@
 
   let activeLifeState = null;
   const activityCooldownAt = {};
+  let arcadeTab = "race";
+  let arcadeCard = null;
+  let arcadeSelectedLane = 0;
+  let arcadeSelectedBet = 3;
+  let arcadeSlotState = { spinning: false, reels: ["👑", "🏆", "📚"], lastResult: null };
+  let arcadeLastRaceResult = null;
+  let arcadeDoubleUpState = null;
+  let arcadeRaceActive = null;
 
   const BGM_TRACKS = {
     island_day: { id: "island_day", label: "晴空海島", src: "assets/audio/bgm_island_day.m4a?v=10" },
@@ -272,6 +280,17 @@
         walkSteps: 0,
         walkCombo: 0,
         atmosphere: "day"
+      },
+      arcadeStats: {
+        dateKey: "",
+        tickets: 3,
+        dailyNetWin: 0,
+        luckyStars: 0,
+        totalRaces: 0,
+        totalWins: 0,
+        doubleUpsWon: 0,
+        ownedRewards: [],
+        equippedRewards: []
       }
     };
   }
@@ -387,6 +406,20 @@
             parsed.lifeStats.activitiesDone && typeof parsed.lifeStats.activitiesDone === "object"
               ? { ...parsed.lifeStats.activitiesDone }
               : {}
+        };
+      }
+      if (parsed.arcadeStats && typeof parsed.arcadeStats === "object") {
+        const a = parsed.arcadeStats;
+        base.arcadeStats = {
+          dateKey: typeof a.dateKey === "string" ? a.dateKey : "",
+          tickets: typeof a.tickets === "number" ? Math.max(0, Math.min(20, a.tickets)) : 3,
+          dailyNetWin: Number(a.dailyNetWin) || 0,
+          luckyStars: Math.max(0, Number(a.luckyStars) || 0),
+          totalRaces: Number(a.totalRaces) || 0,
+          totalWins: Number(a.totalWins) || 0,
+          doubleUpsWon: Number(a.doubleUpsWon) || 0,
+          ownedRewards: Array.isArray(a.ownedRewards) ? [...new Set(a.ownedRewards)] : [],
+          equippedRewards: Array.isArray(a.equippedRewards) ? [...new Set(a.equippedRewards)] : []
         };
       }
     } catch (err) {
@@ -825,6 +858,18 @@
         tone(659.25, 0.15, 0.18, 0.09);
         tone(783.99, 0.3, 0.2, 0.09);
         tone(1046.5, 0.45, 0.38, 0.11);
+      } else if (kind === "whistle") {
+        tone(960, 0, 0.14, 0.08, "triangle");
+        tone(1280, 0.14, 0.24, 0.1, "triangle");
+      } else if (kind === "slot") {
+        tone(760, 0, 0.05, 0.06, "square");
+        tone(920, 0.04, 0.06, 0.05, "sine");
+      } else if (kind === "jackpot") {
+        tone(523.25, 0, 0.12, 0.09);
+        tone(659.25, 0.09, 0.12, 0.09);
+        tone(783.99, 0.18, 0.14, 0.1);
+        tone(1046.5, 0.27, 0.18, 0.11);
+        tone(1318.5, 0.4, 0.34, 0.12);
       } else if (kind === "meow") {
         const osc = sfxAudioCtx.createOscillator();
         const gain = sfxAudioCtx.createGain();
@@ -946,6 +991,7 @@
           if (pomodoroTargetNodeId) {
             state.nodePomodoros[pomodoroTargetNodeId] = (state.nodePomodoros[pomodoroTargetNodeId] || 0) + 1;
           }
+          awardArcadeTicket((DATA.arcadeConfig && DATA.arcadeConfig.ticketRewards && DATA.arcadeConfig.ticketRewards.pomodoroComplete) || 2, "番茄鐘專注完成", true);
           saveState();
           renderGlobalHUD();
           if (activeIslandId) {
@@ -1296,12 +1342,18 @@
       </button>`;
     });
 
+    html += `<button type="button" class="dock-btn" data-dock-island="arcade" style="--dock-color: #e11d48">
+      <span>🎪 遊樂城</span>
+    </button>`;
+
     dock.innerHTML = html;
     dock.querySelectorAll("[data-dock-island]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const target = btn.getAttribute("data-dock-island");
         if (target === "overview") {
           closeIslandPanel();
+        } else if (target === "arcade") {
+          openArcadeModalFromNav();
         } else {
           openIsland(target);
         }
@@ -1582,7 +1634,11 @@
       cb.addEventListener("change", (e) => {
         const nid = cb.getAttribute("data-check-node");
         const idx = Number(cb.getAttribute("data-check-idx"));
+        const wasChecked = Boolean(state.nodeProgress[nid].checked[idx]);
         state.nodeProgress[nid].checked[idx] = e.target.checked;
+        if (!wasChecked && e.target.checked) {
+          awardArcadeTicket((DATA.arcadeConfig && DATA.arcadeConfig.ticketRewards && DATA.arcadeConfig.ticketRewards.checkPoint) || 1, "勾選考點", true);
+        }
         saveState();
         renderGlobalHUD();
         renderIslandPanel(island, null, true);
@@ -1756,8 +1812,10 @@
         if (passed) {
           p.quizPassed = true;
           if (p.proficiency === "none") p.proficiency = "ok";
+          const tGain = (DATA.arcadeConfig && DATA.arcadeConfig.ticketRewards && DATA.arcadeConfig.ticketRewards.quizPass) || 2;
+          const gotTicket = awardArcadeTicket(tGain, "通過測驗", true);
           playSfx("catch");
-          showToast(`🐾 通過「${found.node.code}」據點測驗！獲得 +5 🐟 小魚乾！`);
+          showToast(`🐾 通過「${found.node.code}」據點測驗！獲得 +5 🐟${gotTicket > 0 ? ` ＋ ${gotTicket} 🎟️ 遊樂券` : ""}！`);
           if (sceneManager) {
             sceneManager.triggerCatCelebration(found.island.id);
           }
@@ -1966,6 +2024,9 @@
         }
         if (fishEarned > 0) {
           state.catStats.bonusFish = (state.catStats.bonusFish || 0) + fishEarned;
+        }
+        if (fixedCount > 0) {
+          awardArcadeTicket((DATA.arcadeConfig && DATA.arcadeConfig.ticketRewards && DATA.arcadeConfig.ticketRewards.wrongDrillFix) || 1, "訂正錯題", true);
         }
         saveState();
         renderGlobalHUD();
@@ -2775,6 +2836,930 @@
 
   function closeLifeModal() {
     document.getElementById("life-modal").classList.remove("is-open");
+  }
+
+  /* ==================== 🎪 喵喵小魚乾遊樂城（3D 競速＋拉霸＋錯題 Double Up） ==================== */
+  function getArcadeCfg() {
+    return (
+      DATA.arcadeConfig || {
+        dailyFreeTickets: 3,
+        maxTickets: 12,
+        betChoices: [1, 3, 5, 10],
+        maxBet: 10,
+        slotCost: 2,
+        dailyNetWinCap: 40,
+        luckyPityTarget: 5,
+        doubleUpSec: 20,
+        racers: [],
+        raceEvents: [],
+        slotSymbols: [],
+        rewards: []
+      }
+    );
+  }
+
+  function ensureArcadeDailyState() {
+    const cfg = getArcadeCfg();
+    if (!state.arcadeStats || typeof state.arcadeStats !== "object") {
+      state.arcadeStats = {
+        dateKey: "",
+        tickets: cfg.dailyFreeTickets || 3,
+        dailyNetWin: 0,
+        luckyStars: 0,
+        totalRaces: 0,
+        totalWins: 0,
+        doubleUpsWon: 0,
+        ownedRewards: [],
+        equippedRewards: []
+      };
+    }
+    const arc = state.arcadeStats;
+    const today = getTodayDateStr();
+    if (arc.dateKey !== today) {
+      arc.dateKey = today;
+      arc.dailyNetWin = 0;
+      arc.tickets = Math.max(Number(arc.tickets) || 0, cfg.dailyFreeTickets || 3);
+      saveState();
+    }
+    if (!Array.isArray(arc.ownedRewards)) arc.ownedRewards = [];
+    if (!Array.isArray(arc.equippedRewards)) arc.equippedRewards = [];
+    return arc;
+  }
+
+  function awardArcadeTicket(amount = 1, reason = "", quiet = false) {
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const maxT = cfg.maxTickets || 12;
+    const before = Number(arc.tickets) || 0;
+    const next = Math.min(maxT, before + Math.max(0, amount));
+    const gained = next - before;
+    if (gained > 0) {
+      arc.tickets = next;
+      if (!quiet) {
+        showToast(`🎟️ ${reason ? reason + "！" : ""}獲得 +${gained} 張喵喵遊樂券（目前 ${next} 張）`);
+      }
+      if (document.getElementById("arcade-modal")?.classList.contains("is-open")) {
+        renderArcadeContent();
+      }
+    }
+    return gained;
+  }
+
+  function hasArcadeRaceIntel(racer) {
+    if (!racer) return false;
+    if (racer.islandId === "ocean") {
+      const seaCnt = (state.collectedIntel || []).filter((id) => String(id).startsWith("intel-sea-")).length;
+      return seaCnt >= 2;
+    }
+    const isl = findIsland(racer.islandId);
+    if (!isl) return false;
+    const st = getIslandStats(isl);
+    const hasIslIntel = (DATA.intelItems || []).some(
+      (it) => it.islandId === racer.islandId && (state.collectedIntel || []).includes(it.id)
+    );
+    return st.percent >= 25 || hasIslIntel;
+  }
+
+  function pickShuffled(arr, count) {
+    const copy = [...arr];
+    for (let i = copy.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [copy[i], copy[j]] = [copy[j], copy[i]];
+    }
+    return copy.slice(0, count);
+  }
+
+  function generateArcadeRaceCard(forceNew = true) {
+    if (arcadeCard && !forceNew) return arcadeCard;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const isPityGold = (arc.luckyStars || 0) >= (cfg.luckyPityTarget || 5);
+    const picked = pickShuffled(cfg.racers || [], 4);
+    const oddsPool = pickShuffled([2, 3, 4, 5, 6], 4).sort((a, b) => a - b);
+
+    const racers = picked.map((r, idx) => {
+      const roll = Math.random();
+      const mood = roll < 0.34 ? "hot" : roll < 0.72 ? "normal" : "sleepy";
+      const baseOdds = oddsPool[idx] || 3;
+      const odds = isPityGold ? baseOdds + 1 : baseOdds;
+      const oddsAdj = baseOdds >= 5 ? 0.96 : baseOdds <= 2 ? 1.03 : 1.0;
+      const moodSpeed = mood === "hot" ? 1.05 : mood === "sleepy" ? 0.95 : 1.0;
+      return {
+        ...r,
+        laneIdx: idx,
+        mood,
+        odds,
+        effBaseSpeed: (r.baseSpeed || 1.0) * oddsAdj * moodSpeed
+      };
+    });
+    arcadeCard = { racers, isPityGold };
+    if (arcadeSelectedLane >= racers.length) arcadeSelectedLane = 0;
+    return arcadeCard;
+  }
+
+  function creditArcadeWinnings(payout) {
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const headroom = Math.max(0, (cfg.dailyNetWinCap || 40) - (arc.dailyNetWin || 0));
+    const actualPayout = Math.min(payout, headroom);
+    if (actualPayout > 0) {
+      state.catStats.bonusFish = (state.catStats.bonusFish || 0) + actualPayout;
+      arc.dailyNetWin = (arc.dailyNetWin || 0) + actualPayout;
+    }
+    return { actualPayout, capped: actualPayout < payout };
+  }
+
+  function clearArcadeDoubleUpTimer() {
+    if (arcadeDoubleUpState && arcadeDoubleUpState.timerId) {
+      clearInterval(arcadeDoubleUpState.timerId);
+      arcadeDoubleUpState.timerId = null;
+    }
+  }
+
+  function pickDoubleUpQuestion() {
+    const bank = (state.wrongBank || [])
+      .map((entry) => {
+        const found = findNode(entry.nodeId);
+        if (!found || !found.node.quiz || !found.node.quiz[entry.qIdx]) return null;
+        return { nodeId: entry.nodeId, qIdx: entry.qIdx, found, qObj: found.node.quiz[entry.qIdx], fromWrongBank: true };
+      })
+      .filter(Boolean);
+    if (bank.length > 0) {
+      return bank[Math.floor(Math.random() * bank.length)];
+    }
+    const pool = [];
+    (DATA.islands || []).forEach((isl) => {
+      isl.nodes.forEach((n) => {
+        (n.quiz || []).forEach((qObj, qIdx) => {
+          pool.push({ nodeId: n.id, qIdx, found: { island: isl, node: n }, qObj, fromWrongBank: false });
+        });
+      });
+    });
+    if (pool.length === 0) return null;
+    return pool[Math.floor(Math.random() * pool.length)];
+  }
+
+  function prepareDoubleUpChallenge(basePayout, sourceLabel) {
+    clearArcadeDoubleUpTimer();
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    if (basePayout < 2 || (arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      arcadeDoubleUpState = null;
+      return;
+    }
+    const item = pickDoubleUpQuestion();
+    if (!item) {
+      arcadeDoubleUpState = null;
+      return;
+    }
+    arcadeDoubleUpState = {
+      stage: "ready",
+      basePayout,
+      sourceLabel,
+      item,
+      timeLeft: cfg.doubleUpSec || 20,
+      maxSec: cfg.doubleUpSec || 20,
+      answeredIdx: null,
+      won: false,
+      extraAwarded: 0,
+      penaltyPaid: 0,
+      timerId: null
+    };
+  }
+
+  function openArcadeModal(defaultTab = null) {
+    ensureArcadeDailyState();
+    if (defaultTab) arcadeTab = defaultTab;
+    if (!arcadeCard) generateArcadeRaceCard(true);
+    closeScheduleModal();
+    closeReportModal();
+    closeCheckinModal();
+    closeLifeModal();
+    closeAdminModal();
+    renderArcadeContent();
+    document.getElementById("arcade-modal")?.classList.add("is-open");
+  }
+
+  function openArcadeModalFromNav() {
+    if (sceneManager && typeof sceneManager.flyToArcade === "function" && !arcadeRaceActive) {
+      sceneManager.flyToArcade();
+    }
+    openArcadeModal("race");
+  }
+
+  function closeArcadeModal(stopRace = true) {
+    clearArcadeDoubleUpTimer();
+    document.getElementById("arcade-modal")?.classList.remove("is-open");
+    if (stopRace && !arcadeRaceActive && sceneManager && typeof sceneManager.stopArcadeRace3D === "function") {
+      sceneManager.stopArcadeRace3D(false);
+    }
+  }
+
+  function renderArcadeRaceHud(tick) {
+    const hud = document.getElementById("arcade-race-hud");
+    const statusEl = document.getElementById("arcade-race-hud-status");
+    const lanesEl = document.getElementById("arcade-race-hud-lanes");
+    const logEl = document.getElementById("arcade-race-hud-log");
+    if (!hud || !statusEl || !lanesEl || !logEl) return;
+
+    if (!tick) {
+      hud.classList.remove("is-visible");
+      return;
+    }
+    hud.classList.add("is-visible");
+    if (tick.phase === "countdown") {
+      const sec = Math.max(1, Math.ceil(tick.countdownLeft || 1));
+      statusEl.textContent = `🚦 即將開跑 (${sec})… 應援第 ${(arcadeRaceActive?.pickedLane ?? 0) + 1} 道`;
+    } else if (tick.phase === "finishing") {
+      statusEl.textContent = "🏁 衝破終點！慶祝煙火施放中…";
+    } else {
+      statusEl.textContent = `🏃 實況轉播・第 ${(arcadeRaceActive?.pickedLane ?? 0) + 1} 道應援中`;
+    }
+
+    lanesEl.innerHTML = (tick.standings || [])
+      .map((st, rank) => {
+        const picked = arcadeRaceActive && st.idx === arcadeRaceActive.pickedLane;
+        const laneNum = ["①", "②", "③", "④"][st.idx] || String(st.idx + 1);
+        return `<div class="arcade-hud-lane ${picked ? "is-picked" : ""}">
+          <div style="display:flex;justify-content:space-between;gap:4px;">
+            <span>#${rank + 1} ${laneNum} ${st.emoji}${escapeHtml(st.name.slice(0, 4))}${picked ? "⭐" : ""}</span>
+            <span>${st.effectTag || st.progress + "%"}</span>
+          </div>
+          <div class="arcade-hud-bar-track">
+            <div class="arcade-hud-bar-fill" style="width:${st.progress}%;background:${st.color};"></div>
+          </div>
+        </div>`;
+      })
+      .join("");
+
+    logEl.textContent = tick.logText || "選手奔馳中！";
+  }
+
+  function buildRaceEventsForRacer(racer, isPityGold, picked) {
+    const cfg = getArcadeCfg();
+    const allEvs = cfg.raceEvents || [];
+    const boosts = allEvs.filter((e) => e.type === "boost" || e.type === "surge");
+    const stumbles = allEvs.filter((e) => e.type === "stumble");
+    const out = [];
+    const count = 2 + (Math.random() < 0.45 ? 1 : 0);
+    for (let i = 0; i < count; i++) {
+      const atFrac = Number((0.18 + i * 0.27 + Math.random() * 0.14).toFixed(2));
+      let pickBoostProb = racer.mood === "hot" ? 0.78 : racer.mood === "sleepy" ? 0.34 : 0.56;
+      if (isPityGold && picked) pickBoostProb = 0.92;
+      const pool = Math.random() < pickBoostProb ? boosts : stumbles;
+      const tpl = pool[Math.floor(Math.random() * pool.length)];
+      if (!tpl) continue;
+      out.push({
+        atFrac: Math.min(0.88, atFrac),
+        type: tpl.type,
+        tag: tpl.tag,
+        mult: tpl.mult,
+        dur: tpl.dur,
+        color: tpl.color,
+        msg: tpl.msg.replace("{name}", `${racer.emoji} ${racer.name}`)
+      });
+    }
+    return out.sort((a, b) => a.atFrac - b.atFrac);
+  }
+
+  function startCatRace() {
+    if (arcadeRaceActive) return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const stats = getGlobalStats();
+    const card = generateArcadeRaceCard(false);
+    const bet = arcadeSelectedBet;
+
+    if ((arc.tickets || 0) < 1) {
+      showToast("🎟️ 遊樂券不足！勾選考點、過測驗或完成番茄鐘即可免費賺取！");
+      return;
+    }
+    if ((arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      showToast("🛡️ 今日淨贏已達 +40 🐟 防沉迷上限，歡迎先去兌換獎勵或明天再戰！");
+      return;
+    }
+    if (stats.availableFish < bet) {
+      showToast(`🐟 小魚乾不足 ${bet} 條，先去各島答題或釣魚吧！`);
+      return;
+    }
+
+    arc.tickets -= 1;
+    state.catStats.spentFish = (state.catStats.spentFish || 0) + bet;
+    arc.dailyNetWin = (arc.dailyNetWin || 0) - bet;
+    arc.totalRaces = (arc.totalRaces || 0) + 1;
+    arcadeLastRaceResult = null;
+    clearArcadeDoubleUpTimer();
+    arcadeDoubleUpState = null;
+    saveState();
+    renderGlobalHUD();
+
+    const pickedLane = Math.max(0, Math.min(card.racers.length - 1, arcadeSelectedLane));
+    const planRacers = card.racers.map((r, idx) => ({
+      ...r,
+      baseSpeed: r.effBaseSpeed,
+      pityBonus: card.isPityGold && idx === pickedLane ? 1.12 : 1.0,
+      phaseSeed: Math.random() * 6.28,
+      events: buildRaceEventsForRacer(r, card.isPityGold, idx === pickedLane)
+    }));
+
+    arcadeRaceActive = {
+      pickedLane,
+      bet,
+      card,
+      planRacers
+    };
+
+    closeArcadeModal(false);
+    playSfx("whistle");
+
+    if (sceneManager && typeof sceneManager.startArcadeRace3D === "function") {
+      sceneManager.startArcadeRace3D(
+        { racers: planRacers },
+        {
+          onTick: (tick) => renderArcadeRaceHud(tick),
+          onFinish: ({ ranking, winnerLane }) => {
+            const active = arcadeRaceActive;
+            arcadeRaceActive = null;
+            renderArcadeRaceHud(null);
+            if (!active) return;
+
+            const winner = active.card.racers[winnerLane];
+            const pickedRacer = active.card.racers[active.pickedLane];
+            const won = winnerLane === active.pickedLane;
+            const pityTarget = cfg.luckyPityTarget || 5;
+
+            let actualPayout = 0;
+            let capped = false;
+            if (won) {
+              const rawPayout = active.bet * winner.odds;
+              const credited = creditArcadeWinnings(rawPayout);
+              actualPayout = credited.actualPayout;
+              capped = credited.capped;
+              arc.totalWins = (arc.totalWins || 0) + 1;
+              arc.luckyStars = 0;
+              playSfx("jackpot");
+              if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+                sceneManager.playArcadeCelebration(true);
+              }
+              prepareDoubleUpChallenge(actualPayout, `${winner.emoji} ${winner.name} 奪冠`);
+            } else {
+              arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
+              playSfx("tap");
+            }
+
+            arcadeLastRaceResult = {
+              won,
+              bet: active.bet,
+              payout: actualPayout,
+              capped,
+              winner,
+              pickedRacer,
+              ranking: (ranking || []).map((idx) => active.card.racers[idx]).filter(Boolean),
+              luckyStars: arc.luckyStars
+            };
+
+            arcadeCard = null; // 準備下一場新陣容
+            saveState();
+            renderGlobalHUD();
+            openArcadeModal("race");
+          }
+        }
+      );
+    }
+  }
+
+  function pickWeightedSlotSymbol() {
+    const cfg = getArcadeCfg();
+    const list = cfg.slotSymbols || [];
+    const total = list.reduce((s, it) => s + (it.weight || 1), 0) || 1;
+    let roll = Math.random() * total;
+    for (const sym of list) {
+      roll -= sym.weight || 1;
+      if (roll <= 0) return sym;
+    }
+    return list[0] || { id: "fish", icon: "🐟", label: "鮮味魚乾", tripleMult: 2 };
+  }
+
+  function spinArcadeSlot() {
+    if (arcadeSlotState.spinning) return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const stats = getGlobalStats();
+    const cost = cfg.slotCost || 2;
+
+    if ((arc.tickets || 0) < 1) {
+      showToast("🎟️ 遊樂券不足！勾選考點、過測驗或完成番茄鐘就能賺取！");
+      return;
+    }
+    if ((arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      showToast("🛡️ 今日淨贏已達 +40 🐟 防沉迷上限，歡迎明天再來或兌換獎勵！");
+      return;
+    }
+    if (stats.availableFish < cost) {
+      showToast(`🐟 每次轉輪需 ${cost} 條小魚乾！`);
+      return;
+    }
+
+    arc.tickets -= 1;
+    state.catStats.spentFish = (state.catStats.spentFish || 0) + cost;
+    arc.dailyNetWin = (arc.dailyNetWin || 0) - cost;
+    clearArcadeDoubleUpTimer();
+    arcadeDoubleUpState = null;
+    arcadeSlotState.lastResult = null;
+    arcadeSlotState.spinning = true;
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+
+    const syms = cfg.slotSymbols || [];
+    const pityTarget = cfg.luckyPityTarget || 5;
+    const isPityGold = (arc.luckyStars || 0) >= pityTarget;
+
+    let finalSyms;
+    if (isPityGold) {
+      const guaranteed = syms[Math.floor(Math.random() * Math.min(3, syms.length))] || pickWeightedSlotSymbol();
+      finalSyms = [guaranteed, guaranteed, guaranteed];
+    } else {
+      finalSyms = [pickWeightedSlotSymbol(), pickWeightedSlotSymbol(), pickWeightedSlotSymbol()];
+    }
+
+    const spinTicks = setInterval(() => {
+      if (!arcadeSlotState.spinning || syms.length === 0) return;
+      const reelEls = document.querySelectorAll("#arcade-modal-body .arcade-slot-reel");
+      reelEls.forEach((el) => {
+        if (el.classList.contains("is-spinning")) {
+          el.textContent = syms[Math.floor(Math.random() * syms.length)].icon;
+        }
+      });
+    }, 85);
+
+    const stopReel = (idx, delay) => {
+      setTimeout(() => {
+        arcadeSlotState.reels[idx] = finalSyms[idx].icon;
+        const reelEl = document.getElementById(`arcade-reel-${idx}`);
+        if (reelEl) {
+          reelEl.classList.remove("is-spinning");
+          reelEl.textContent = finalSyms[idx].icon;
+        }
+        playSfx("slot");
+        if (idx === 2) {
+          clearInterval(spinTicks);
+          arcadeSlotState.spinning = false;
+
+          const [a, b, c] = finalSyms;
+          let rawPayout = 0;
+          let outcomeTitle = "差一點點！";
+          if (a.id === b.id && b.id === c.id) {
+            rawPayout = cost * (a.tripleMult || 3);
+            outcomeTitle = `🎉 三連大獎【${a.icon} ${a.label}】！`;
+          } else if (a.id === b.id || b.id === c.id || a.id === c.id) {
+            rawPayout = Math.max(2, Math.round(cost * 1.5));
+            outcomeTitle = "✨ 二連小幸運！小魚乾回補！";
+          }
+
+          let actualPayout = 0;
+          let capped = false;
+          if (rawPayout > 0) {
+            const credited = creditArcadeWinnings(rawPayout);
+            actualPayout = credited.actualPayout;
+            capped = credited.capped;
+            arc.luckyStars = 0;
+            arc.totalWins = (arc.totalWins || 0) + 1;
+            const bigWin = actualPayout >= cost * 4;
+            playSfx(bigWin ? "jackpot" : "catch");
+            if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+              sceneManager.playArcadeCelebration(bigWin);
+            }
+            prepareDoubleUpChallenge(actualPayout, outcomeTitle);
+          } else {
+            arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
+            playSfx("tap");
+          }
+
+          arcadeSlotState.lastResult = {
+            won: rawPayout > 0,
+            cost,
+            payout: actualPayout,
+            capped,
+            title: outcomeTitle,
+            icons: finalSyms.map((s) => s.icon)
+          };
+          saveState();
+          renderGlobalHUD();
+          renderArcadeContent();
+        }
+      }, delay);
+    };
+
+    stopReel(0, 480);
+    stopReel(1, 900);
+    stopReel(2, 1320);
+  }
+
+  function finishDoubleUp(pickedIdx, timedOut = false) {
+    const dup = arcadeDoubleUpState;
+    if (!dup || dup.stage !== "active") return;
+    clearArcadeDoubleUpTimer();
+    dup.stage = "done";
+    dup.answeredIdx = pickedIdx;
+
+    const isRight = !timedOut && pickedIdx === dup.item.qObj.answer;
+    const arc = ensureArcadeDailyState();
+
+    if (isRight) {
+      dup.won = true;
+      const credited = creditArcadeWinnings(dup.basePayout);
+      dup.extraAwarded = credited.actualPayout;
+      arc.doubleUpsWon = (arc.doubleUpsWon || 0) + 1;
+      if (dup.item.fromWrongBank) {
+        clearWrongQuestion(dup.item.nodeId, dup.item.qIdx);
+      }
+      playSfx("jackpot");
+      if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+        sceneManager.playArcadeCelebration(true);
+      }
+      showToast(`🃏 Double Up 成功！額外再賺 +${dup.extraAwarded} 🐟！`);
+    } else {
+      dup.won = false;
+      const halfBack = Math.floor(dup.basePayout / 2);
+      dup.penaltyPaid = halfBack;
+      if (halfBack > 0) {
+        state.catStats.spentFish = (state.catStats.spentFish || 0) + halfBack;
+        arc.dailyNetWin = (arc.dailyNetWin || 0) - halfBack;
+      }
+      recordWrongQuestion(dup.item.nodeId, dup.item.qIdx);
+      playSfx("tap");
+      showToast(timedOut ? "⌛ 時間到！保留一半獎金並收錄進錯題本！" : "📘 答錯收錄錯題本！已保留一半基礎獎金！");
+    }
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+  }
+
+  function startArcadeDoubleUp() {
+    const dup = arcadeDoubleUpState;
+    if (!dup || dup.stage !== "ready") return;
+    clearArcadeDoubleUpTimer();
+    dup.stage = "active";
+    dup.timeLeft = dup.maxSec || 20;
+    renderArcadeContent();
+    setTimeout(() => {
+      document.querySelector("#arcade-modal-body .arcade-doubleup-card")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 30);
+
+    dup.timerId = setInterval(() => {
+      if (!arcadeDoubleUpState || arcadeDoubleUpState.stage !== "active") {
+        clearArcadeDoubleUpTimer();
+        return;
+      }
+      arcadeDoubleUpState.timeLeft = Math.max(0, arcadeDoubleUpState.timeLeft - 1);
+      const secEl = document.getElementById("arcade-dup-sec");
+      const fillEl = document.getElementById("arcade-dup-fill");
+      if (secEl) secEl.textContent = `${arcadeDoubleUpState.timeLeft}s`;
+      if (fillEl) fillEl.style.width = `${(arcadeDoubleUpState.timeLeft / (arcadeDoubleUpState.maxSec || 20)) * 100}%`;
+      if (arcadeDoubleUpState.timeLeft <= 0) {
+        finishDoubleUp(-1, true);
+      }
+    }, 1000);
+  }
+
+  function redeemArcadeReward(rewardId) {
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const reward = (cfg.rewards || []).find((r) => r.id === rewardId);
+    if (!reward) return;
+    const owned = arc.ownedRewards.includes(rewardId);
+
+    if (!owned) {
+      const stats = getGlobalStats();
+      if (stats.availableFish < reward.cost) {
+        showToast(`🐟 還差 ${reward.cost - stats.availableFish} 條小魚乾！`);
+        return;
+      }
+      state.catStats.spentFish = (state.catStats.spentFish || 0) + reward.cost;
+      arc.ownedRewards.push(rewardId);
+      if (reward.kind === "cosmetic" && !arc.equippedRewards.includes(rewardId)) {
+        arc.equippedRewards.push(rewardId);
+      }
+      saveState();
+      renderGlobalHUD();
+      playSfx("jackpot");
+      if (sceneManager) {
+        if (typeof sceneManager.syncArcadeCosmetics === "function") {
+          sceneManager.syncArcadeCosmetics(arc.equippedRewards);
+        }
+        if (typeof sceneManager.playArcadeCelebration === "function") {
+          sceneManager.playArcadeCelebration(true);
+        }
+      }
+      showToast(`🎁 成功兌換【${reward.name}】！`);
+      renderArcadeContent();
+      return;
+    }
+
+    if (reward.kind === "cosmetic") {
+      const idx = arc.equippedRewards.indexOf(rewardId);
+      if (idx >= 0) {
+        arc.equippedRewards.splice(idx, 1);
+        showToast(`已取下【${reward.name}】`);
+      } else {
+        arc.equippedRewards.push(rewardId);
+        showToast(`✨ 已裝備【${reward.name}】！`);
+      }
+      saveState();
+      if (sceneManager && typeof sceneManager.syncArcadeCosmetics === "function") {
+        sceneManager.syncArcadeCosmetics(arc.equippedRewards);
+      }
+      renderArcadeContent();
+    } else if (reward.kind === "action") {
+      closeArcadeModal(true);
+      playSfx("jackpot");
+      if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+        sceneManager.playArcadeCelebration(true);
+      }
+      showToast("🎆 派對煙火禮砲施放中！");
+    }
+  }
+
+  function renderArcadeDoubleUpBlock() {
+    const dup = arcadeDoubleUpState;
+    if (!dup) return "";
+    if (dup.stage === "ready") {
+      return `
+        <div class="arcade-doubleup-card" style="margin-top:12px;">
+          <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
+            <div>
+              <div style="font-size:15px;font-weight:900;color:#b45309;">🃏 DQ 錯題 Double Up 機會！</div>
+              <div style="font-size:12.5px;color:#475569;margin-top:2px;">
+                限時 <strong>${dup.maxSec} 秒</strong>答對 1 題（${dup.item.fromWrongBank ? "優先自你的錯題本出題！" : "錯題本為 0 改出跨科隨機挑戰！"}），獎金 <strong>+${dup.basePayout} 🐟 直接翻倍 (×2)</strong>！答錯保留一半。
+              </div>
+            </div>
+            <div style="display:flex;gap:8px;flex-wrap:wrap;">
+              <button type="button" class="primary-btn" id="arcade-start-dup-btn">🔥 拚翻倍 (×2)！</button>
+              <button type="button" class="secondary-btn" id="arcade-keep-win-btn">🐟 見好就收</button>
+            </div>
+          </div>
+        </div>
+      `;
+    }
+
+    const q = dup.item.qObj;
+    const isDone = dup.stage === "done";
+    const pct = Math.max(0, Math.min(100, (dup.timeLeft / (dup.maxSec || 20)) * 100));
+    const optsHtml = (q.options || [])
+      .map((optText, oIdx) => {
+        let cls = "";
+        if (isDone) {
+          if (oIdx === q.answer) cls = "is-correct";
+          else if (dup.answeredIdx === oIdx && oIdx !== q.answer) cls = "is-wrong";
+        }
+        return `<button type="button" class="quiz-opt-btn ${cls}" data-dup-opt="${oIdx}" ${isDone ? "disabled" : ""}>
+          ${String.fromCharCode(65 + oIdx)}. ${escapeHtml(optText)}
+        </button>`;
+      })
+      .join("");
+
+    return `
+      <div class="arcade-doubleup-card" style="margin-top:12px;">
+        <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
+          <strong style="font-size:14px;color:#0f172a;">
+            🃏 Double Up 挑戰（${escapeHtml(dup.item.found.island.subject)}・${dup.item.fromWrongBank ? "📕 錯題" : "🎲 隨機"}）
+          </strong>
+          <strong id="arcade-dup-sec" style="color:${dup.timeLeft <= 5 ? "#dc2626" : "#b45309"};">${dup.timeLeft}s</strong>
+        </div>
+        <div class="arcade-timer-track"><div class="arcade-timer-fill" id="arcade-dup-fill" style="width:${pct}%;"></div></div>
+        <div style="font-size:14px;font-weight:800;margin-bottom:10px;line-height:1.5;">${escapeHtml(q.q || q.question || "")}</div>
+        <div style="display:flex;flex-direction:column;gap:6px;">${optsHtml}</div>
+        ${
+          isDone
+            ? `<div style="margin-top:10px;padding:10px;border-radius:10px;background:${dup.won ? "#ecfdf5" : "#fff1f2"};font-size:12.5px;line-height:1.5;">
+                <strong>${dup.won ? `🎉 翻倍成功！額外 +${dup.extraAwarded} 🐟！` : `😅 差一點！扣回半額 -${dup.penaltyPaid} 🐟（已保留一半）`}</strong><br/>
+                💡 解析：${escapeHtml(q.explain || q.explanation || "")}
+              </div>`
+            : ""
+        }
+      </div>
+    `;
+  }
+
+  function renderArcadeContent() {
+    const body = document.getElementById("arcade-modal-body");
+    if (!body) return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const stats = getGlobalStats();
+    const pityTarget = cfg.luckyPityTarget || 5;
+    const isPityGold = (arc.luckyStars || 0) >= pityTarget;
+
+    const statusHtml = `
+      <div class="arcade-status-strip">
+        <span class="arcade-pill">🐟 小魚乾：<strong>${stats.availableFish}</strong></span>
+        <span class="arcade-pill">🎟️ 遊樂券：<strong>${arc.tickets} / ${cfg.maxTickets || 12}</strong></span>
+        <span class="arcade-pill">🛡️ 今日淨贏：<strong>${arc.dailyNetWin >= 0 ? "+" : ""}${arc.dailyNetWin} / +${cfg.dailyNetWinCap || 40} 🐟</strong></span>
+        <span class="arcade-pill ${isPityGold ? "is-gold" : ""}">⭐ 幸運保底：<strong>${arc.luckyStars}/${pityTarget}</strong></span>
+      </div>
+      ${
+        isPityGold
+          ? `<div class="arcade-pity-banner">✨ 幸運保底已集滿 ${pityTarget} 顆星！下場【喵咪競速賽】倍率 +1x 且附帶順風加速；下局【拉霸機】必中三連線大獎！</div>`
+          : ""
+      }
+      <div class="arcade-tabs">
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "race" ? "is-active" : ""}" data-arcade-tab="race">🐱 3D 喵咪競速賽</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "slot" ? "is-active" : ""}" data-arcade-tab="slot">🎰 考運轉轉樂</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "rewards" ? "is-active" : ""}" data-arcade-tab="rewards">🎁 限定兌換 (${(arc.ownedRewards || []).length}/${(cfg.rewards || []).length})</button>
+      </div>
+    `;
+
+    let panelHtml = "";
+    if (arcadeTab === "race") {
+      const card = generateArcadeRaceCard(false);
+      const laneBadges = ["①", "②", "③", "④"];
+      let resultBanner = "";
+      if (arcadeLastRaceResult) {
+        const res = arcadeLastRaceResult;
+        resultBanner = `
+          <div class="arcade-result-card" style="margin-bottom:12px;">
+            <div style="font-size:16px;font-weight:900;color:${res.won ? "#b45309" : "#334155"};">
+              ${res.won ? `🏆 應援成功！${res.winner.emoji} ${res.winner.name} 奪冠，賺回 +${res.payout} 🐟！` : `🏁 ${res.winner.emoji} ${res.winner.name} 衝線奪冠！你的 ${res.pickedRacer.emoji} ${res.pickedRacer.name} 獲得幸運 ⭐ +1（累積 ${res.luckyStars}/${pityTarget}）`}
+              ${res.capped ? "（已達今日 +40 🐟 上限）" : ""}
+            </div>
+            <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
+              名次：${res.ranking.map((r, i) => `#${i + 1} ${r.emoji}${r.name}`).join(" ＞ ")}
+            </div>
+            ${renderArcadeDoubleUpBlock()}
+          </div>
+        `;
+      }
+
+      const cardsHtml = card.racers
+        .map((r, idx) => {
+          const isSel = arcadeSelectedLane === idx;
+          const unlocked = hasArcadeRaceIntel(r);
+          const tipText = unlocked
+            ? r.mood === "hot"
+              ? r.insiderHot
+              : r.mood === "sleepy"
+              ? r.insiderSleepy
+              : `📖 情報：${r.name}狀態平穩，憑臨場加速節奏決勝負！`
+            : `🔒 ${r.islandLabel}進度達 25% 或撿情報即解鎖賽前提示`;
+          return `
+            <button type="button" class="arcade-racer-card ${isSel ? "is-selected" : ""}" data-race-lane="${idx}">
+              <div class="arcade-racer-head">
+                <span class="arcade-racer-lane">
+                  <span style="display:inline-block;width:10px;height:10px;border-radius:50%;background:${r.color};"></span>
+                  ${laneBadges[idx]} ${r.emoji} ${escapeHtml(r.name)}
+                </span>
+                <span class="arcade-odds-badge">${r.odds}x</span>
+              </div>
+              <div class="arcade-racer-meta">${escapeHtml(r.styleTag)}・所屬：${escapeHtml(r.islandLabel)}</div>
+              <div class="arcade-intel-tip ${unlocked ? "is-unlocked" : "is-locked"}">${escapeHtml(tipText)}</div>
+            </button>
+          `;
+        })
+        .join("");
+
+      const betBtns = (cfg.betChoices || [1, 3, 5, 10])
+        .map(
+          (val) => `<button type="button" class="arcade-bet-btn ${arcadeSelectedBet === val ? "is-active" : ""}" data-race-bet="${val}">${val} 🐟</button>`
+        )
+        .join("");
+      const pickedName = card.racers[arcadeSelectedLane] ? `${card.racers[arcadeSelectedLane].emoji} ${card.racers[arcadeSelectedLane].name}` : "";
+
+      panelHtml = `
+        ${resultBanner}
+        <div class="arcade-section-bar">
+          <div style="font-size:13px;font-weight:800;color:#0f172a;">🏁 選擇 1 位參賽貓咪並在 3D 四線跑道實況開跑（消耗 1 🎟️）</div>
+          <button type="button" class="secondary-btn small-action-btn" id="arcade-shuffle-card-btn">🎲 換一組選手</button>
+        </div>
+        <div class="arcade-racer-grid">${cardsHtml}</div>
+        <div class="arcade-bet-bar">
+          <div class="arcade-bet-choices">
+            <span style="font-size:12.5px;font-weight:800;color:#334155;">應援魚乾（單場上限 ${cfg.maxBet || 10} 🐟）：</span>
+            ${betBtns}
+          </div>
+          <button type="button" class="primary-btn" id="arcade-start-race-btn">🏁 應援 ${escapeHtml(pickedName)} 開跑！</button>
+        </div>
+        <p style="font-size:11.5px;color:var(--text-muted);margin-top:8px;">
+          💡 遊樂券獲取：每日自動領 3 張，或透過勾選考點 (+1)、通過測驗 (+2)、錯題訂正 (+1)、完成番茄鐘 (+2) 賺取！
+        </p>
+      `;
+    } else if (arcadeTab === "slot") {
+      const slotRes = arcadeSlotState.lastResult;
+      const payHtml = (cfg.slotSymbols || [])
+        .map((s) => `<span class="arcade-pay-chip">${s.icon}×3 = ${s.tripleMult}x</span>`)
+        .join("");
+
+      panelHtml = `
+        <div class="arcade-slot-machine">
+          <div style="font-size:16px;font-weight:900;">🎰 考運轉轉樂・三連滿分金盃最高 ${(cfg.slotSymbols[0] && cfg.slotSymbols[0].tripleMult) || 12} 倍！</div>
+          <div style="font-size:12px;color:#cbd5e1;margin-top:4px;">每次消耗 1 🎟️ ＋ ${cfg.slotCost || 2} 🐟，二連即回補、三連爆大獎！</div>
+          <div class="arcade-slot-reels">
+            ${[0, 1, 2]
+              .map(
+                (i) =>
+                  `<div class="arcade-slot-reel ${arcadeSlotState.spinning ? "is-spinning" : ""}" id="arcade-reel-${i}">${arcadeSlotState.reels[i] || "👑"}</div>`
+              )
+              .join("")}
+          </div>
+          <button type="button" class="primary-btn" id="arcade-slot-spin-btn" ${arcadeSlotState.spinning ? "disabled" : ""}>
+            ${arcadeSlotState.spinning ? "🎰 轉動開獎中…" : `🎰 拉霸一轉！（1 🎟️ + ${cfg.slotCost || 2} 🐟）`}
+          </button>
+          <div class="arcade-paytable">${payHtml}<span class="arcade-pay-chip">任二相同 = 3 🐟</span></div>
+        </div>
+        ${
+          slotRes
+            ? `<div class="arcade-result-card">
+                <div style="font-size:15px;font-weight:900;color:${slotRes.won ? "#b45309" : "#334155"};">
+                  ${slotRes.won ? `${slotRes.title} 獲得 +${slotRes.payout} 🐟！` : `😅 開出 ${slotRes.icons.join(" ")}，幸運星 +1（${arc.luckyStars}/${pityTarget}）！`}
+                  ${slotRes.capped ? "（已達今日 +40 🐟 上限）" : ""}
+                </div>
+                ${renderArcadeDoubleUpBlock()}
+              </div>`
+            : ""
+        }
+      `;
+    } else {
+      const rewardsHtml = (cfg.rewards || [])
+        .map((r) => {
+          const owned = (arc.ownedRewards || []).includes(r.id);
+          const equipped = (arc.equippedRewards || []).includes(r.id);
+          const btnLabel = !owned
+            ? `🐟 ${r.cost} 條魚乾兌換`
+            : r.kind === "action"
+            ? "🎆 立即施放煙火！"
+            : equipped
+            ? "✅ 穿戴中（點擊卸下）"
+            : "✨ 點擊穿戴到南山豹";
+          return `
+            <div class="arcade-reward-card">
+              <div>
+                <div style="font-size:15px;font-weight:900;color:#0f172a;">${escapeHtml(r.name)}</div>
+                <p style="font-size:12.5px;color:#475569;margin-top:6px;line-height:1.5;">${escapeHtml(r.desc)}</p>
+              </div>
+              <button type="button" class="${owned && equipped ? "secondary-btn" : "primary-btn"}" data-arcade-reward="${r.id}">
+                ${btnLabel}
+              </button>
+            </div>
+          `;
+        })
+        .join("");
+
+      panelHtml = `
+        <div style="font-size:13px;color:#475569;margin-bottom:10px;">
+          贏來的小魚乾除了餵貓和蓋島，還能在此兌換「南山豹 3D 專屬裝備」與派對煙火禮砲！
+        </div>
+        <div class="arcade-rewards-grid">${rewardsHtml}</div>
+      `;
+    }
+
+    body.innerHTML = statusHtml + panelHtml;
+
+    body.querySelectorAll("[data-arcade-tab]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (arcadeSlotState.spinning) return;
+        arcadeTab = btn.getAttribute("data-arcade-tab");
+        renderArcadeContent();
+      });
+    });
+
+    body.querySelectorAll("[data-race-lane]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        arcadeSelectedLane = Number(btn.getAttribute("data-race-lane")) || 0;
+        renderArcadeContent();
+      });
+    });
+
+    body.querySelectorAll("[data-race-bet]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        arcadeSelectedBet = Number(btn.getAttribute("data-race-bet")) || 3;
+        renderArcadeContent();
+      });
+    });
+
+    document.getElementById("arcade-shuffle-card-btn")?.addEventListener("click", () => {
+      arcadeLastRaceResult = null;
+      generateArcadeRaceCard(true);
+      renderArcadeContent();
+    });
+    document.getElementById("arcade-start-race-btn")?.addEventListener("click", startCatRace);
+    document.getElementById("arcade-slot-spin-btn")?.addEventListener("click", spinArcadeSlot);
+
+    document.getElementById("arcade-start-dup-btn")?.addEventListener("click", startArcadeDoubleUp);
+    document.getElementById("arcade-keep-win-btn")?.addEventListener("click", () => {
+      arcadeDoubleUpState = null;
+      showToast("🐟 已安全收下獎金！");
+      renderArcadeContent();
+    });
+    body.querySelectorAll("[data-dup-opt]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        finishDoubleUp(Number(btn.getAttribute("data-dup-opt")), false);
+      });
+    });
+    body.querySelectorAll("[data-arcade-reward]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        redeemArcadeReward(btn.getAttribute("data-arcade-reward"));
+      });
+    });
   }
 
   function toggleBackpackNode(nodeId) {
@@ -4245,6 +5230,7 @@
         closeScheduleModal();
         closeReportModal();
         closeLifeModal();
+        closeArcadeModal();
         openCheckinModal();
       },
       onPetSalmon: () => {
@@ -4330,16 +5316,21 @@
         }
       },
       onTriggerActivity: (activityId) => triggerLifeActivity(activityId),
-      onStopActivity: () => stopLifeActivityUI(true)
+      onStopActivity: () => stopLifeActivityUI(true),
+      onOpenArcade: () => openArcadeModal()
     });
     window.sceneManager = sceneManager;
     sceneManager.pantherState.sex = state.pantherSex || "m";
+    ensureArcadeDailyState();
     try {
       sceneManager.init(DATA.islands, getNodeStatus);
       sceneManager.setPantherSex(state.pantherSex || "m", true);
       sceneManager.setAtmosphereMode(resolveEffectiveAtmosphere((state.catStats && state.catStats.atmosphere) || "day"));
       if (typeof sceneManager.setCountdownSpecialFX === "function") {
         sceneManager.setCountdownSpecialFX(autoCountdownFx || photoCountdownPreview);
+      }
+      if (typeof sceneManager.syncArcadeCosmetics === "function") {
+        sceneManager.syncArcadeCosmetics((state.arcadeStats && state.arcadeStats.equippedRewards) || []);
       }
     } catch (sceneErr) {
       console.warn("場景初始化發生例外，維持基礎介面運作：", sceneErr);
@@ -4364,11 +5355,12 @@
       }
     }
 
-    // Daily Check-in, Island Builder & Admin Modals
+    // Daily Check-in, Island Builder, Arcade & Admin Modals
     document.getElementById("nav-checkin-btn").addEventListener("click", () => {
       closeScheduleModal();
       closeReportModal();
       closeLifeModal();
+      closeArcadeModal();
       closeAdminModal();
       openCheckinModal();
     });
@@ -4378,14 +5370,29 @@
       closeScheduleModal();
       closeReportModal();
       closeCheckinModal();
+      closeArcadeModal();
       closeAdminModal();
       openLifeModal("builder");
+    });
+    document.getElementById("nav-arcade-btn")?.addEventListener("click", openArcadeModalFromNav);
+    document.getElementById("close-arcade-btn")?.addEventListener("click", () => closeArcadeModal(true));
+    document.getElementById("arcade-modal")?.addEventListener("click", (e) => {
+      if (e.target && e.target.id === "arcade-modal") {
+        if (arcadeDoubleUpState && arcadeDoubleUpState.stage === "active") return;
+        closeArcadeModal(true);
+      }
+    });
+    document.getElementById("arcade-race-skip-btn")?.addEventListener("click", () => {
+      if (sceneManager && typeof sceneManager.skipArcadeRace3D === "function") {
+        sceneManager.skipArcadeRace3D();
+      }
     });
     document.getElementById("nav-wrong-btn")?.addEventListener("click", () => {
       closeScheduleModal();
       closeReportModal();
       closeCheckinModal();
       closeLifeModal();
+      closeArcadeModal();
       closeAdminModal();
       openWrongDrillModal(false);
     });
@@ -4393,6 +5400,7 @@
       closeScheduleModal();
       closeReportModal();
       closeCheckinModal();
+      closeArcadeModal();
       closeAdminModal();
       openLifeModal("intel");
     });
@@ -4403,6 +5411,7 @@
       closeReportModal();
       closeCheckinModal();
       closeLifeModal();
+      closeArcadeModal();
       openAdminModal("gallery");
     });
     document.getElementById("close-admin-btn")?.addEventListener("click", closeAdminModal);
@@ -4944,12 +5953,14 @@
       closeReportModal();
       closeCheckinModal();
       closeLifeModal();
+      closeArcadeModal();
       closeAdminModal();
     });
     document.getElementById("nav-schedule-btn").addEventListener("click", () => {
       closeReportModal();
       closeCheckinModal();
       closeLifeModal();
+      closeArcadeModal();
       closeAdminModal();
       openScheduleModal();
     });
@@ -4957,6 +5968,7 @@
       closeScheduleModal();
       closeCheckinModal();
       closeLifeModal();
+      closeArcadeModal();
       closeAdminModal();
       openReportModal();
     });

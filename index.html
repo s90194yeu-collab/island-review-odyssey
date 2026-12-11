@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=16" />
+  <link rel="stylesheet" href="styles.css?v=17" />
 </head>
 <body tabindex="-1">
   <!-- 3D 群島畫布與懸浮島嶼標籤 -->
@@ -63,6 +63,7 @@
         <button type="button" class="nav-btn pomodoro-btn" id="pomodoro-btn" title="25 分鐘專注番茄鐘">🍅 25:00 專注</button>
         <button type="button" class="nav-btn" id="nav-checkin-btn" title="自強不息每日簽到與連勝徽章">📅 簽到 (0天)</button>
         <button type="button" class="nav-btn" id="nav-life-btn" title="群島建設圖鑑、隨身行囊與跨島搜尋">🏕️ 造島＆行囊</button>
+        <button type="button" class="nav-btn arcade-nav-btn" id="nav-arcade-btn" title="3D 喵咪競速賽、考運拉霸機與錯題 Double Up">🎪 喵喵遊樂城</button>
         <button type="button" class="nav-btn" id="nav-wrong-btn" title="集中特訓曾經答錯的考題">📕 錯題特訓 (0)</button>
         <button type="button" class="nav-btn" id="atmosphere-toggle-btn" title="切換 3D 海域天色">☀️ 晴空海域</button>
         <button type="button" class="nav-btn" id="nav-photo-btn" title="隱藏介面並合成自強紀念明信片">📷 拍照明信片</button>
@@ -345,6 +346,22 @@
     </div>
   </div>
 
+  <!-- 模態視窗 9：🎪 喵喵小魚乾遊樂城（3D 競速賽＋拉霸機＋錯題 Double Up） -->
+  <div class="modal-overlay" id="arcade-modal" role="dialog" aria-modal="true" aria-labelledby="arcade-modal-title">
+    <div class="modal-card arcade-modal-card">
+      <div class="modal-header">
+        <div>
+          <h2 class="modal-title" id="arcade-modal-title">🎪 喵喵小魚乾遊樂城</h2>
+          <p style="font-size:12px;color:var(--text-muted);margin-top:3px;">
+            用複習賺來的遊樂券與小魚乾應援 3D 喵咪賽跑、考運轉轉樂，贏球還能用錯題翻倍（每日設上限防沉迷）！
+          </p>
+        </div>
+        <button type="button" class="close-btn" id="close-arcade-btn">✕</button>
+      </div>
+      <div class="modal-body" id="arcade-modal-body"></div>
+    </div>
+  </div>
+
   <!-- 島嶼生活互動懸浮控制條（讀書／喝咖啡／釣魚／悠閒／運動） -->
   <div class="life-action-bar" id="life-action-bar" aria-live="polite">
     <div class="life-action-info">
@@ -411,6 +428,16 @@
     </div>
   </div>
 
+  <!-- 3D 喵咪競速賽進行中實況浮動條 -->
+  <div class="arcade-race-hud" id="arcade-race-hud" aria-live="polite">
+    <div class="arcade-race-hud-top">
+      <strong id="arcade-race-hud-status">🏁 準備起跑…</strong>
+      <button type="button" class="secondary-btn arcade-skip-btn" id="arcade-race-skip-btn">⏭️ 略過看結果</button>
+    </div>
+    <div class="arcade-race-hud-lanes" id="arcade-race-hud-lanes"></div>
+    <div class="arcade-race-hud-log" id="arcade-race-hud-log">請關注賽道！</div>
+  </div>
+
   <!-- 專屬列印根節點（平常隱藏，列印時顯示） -->
   <div id="print-report-root"></div>
 
@@ -458,9 +485,9 @@
     })();
   </script>
 
-  <script src="data.js?v=16"></script>
+  <script src="data.js?v=17"></script>
   <script src="panther-sprites.js?v=13"></script>
-  <script src="three-scene.js?v=30"></script>
-  <script src="app.js?v=15"></script>
+  <script src="three-scene.js?v=33"></script>
+  <script src="app.js?v=17"></script>
 </body>
 </html>
