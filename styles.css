@@ -3827,6 +3827,9 @@ body.is-photo-mode .photo-mode-bar {
 }
 
 /* 畫質保留在功能選單中，不遮擋遊戲視野。 */
+.menu-folder-wrap {
+  margin-left: auto;
+}
 .menu-folder-drawer.is-folder-open {
   max-height: calc(100dvh - 110px);
   overflow-y: auto;
