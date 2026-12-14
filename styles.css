@@ -3145,22 +3145,24 @@ body.is-photo-mode .photo-mode-bar {
 }
 
 .arcade-tabs {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
   margin-bottom: 14px;
 }
 
 .arcade-tab-btn {
-  flex: 1 1 110px;
-  padding: 9px 12px;
+  padding: 8px 6px;
   border-radius: 12px;
   border: 1.5px solid #e2e8f0;
   background: #ffffff;
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12.5px;
   color: #475569;
   cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   transition: transform 0.12s ease, background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -3468,6 +3470,331 @@ body.is-photo-mode .photo-mode-bar {
   text-overflow: ellipsis;
 }
 
+/* 連環翻倍指示條 */
+.arcade-chain-strip {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 8px;
+}
+
+.arcade-chain-badge {
+  padding: 3px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  font-weight: 900;
+  background: #e2e8f0;
+  color: #475569;
+}
+
+.arcade-chain-badge.is-current {
+  background: #f59e0b;
+  color: #ffffff;
+  box-shadow: 0 0 0 2px rgba(245, 158, 11, 0.25);
+}
+
+.arcade-chain-badge.is-cleared {
+  background: #10b981;
+  color: #ffffff;
+}
+
+.arcade-chain-pot {
+  margin-left: auto;
+  font-size: 12px;
+  font-weight: 900;
+  color: #b45309;
+  background: #fef3c7;
+  padding: 3px 10px;
+  border-radius: 999px;
+}
+
+/* 賭場幸運輪盤 */
+.arcade-roulette-layout {
+  display: grid;
+  grid-template-columns: 248px minmax(0, 1fr);
+  gap: 14px;
+  align-items: center;
+  background: #f8fafc;
+  padding: 14px;
+  border-radius: 16px;
+  border: 1.5px solid #e2e8f0;
+}
+
+.arcade-roulette-wheel-col {
+  display: flex;
+  justify-content: center;
+}
+
+.arcade-roulette-stage {
+  position: relative;
+  width: 236px;
+  height: 236px;
+  margin: 0 auto;
+}
+
+.arcade-roulette-pointer {
+  position: absolute;
+  top: -10px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 4;
+  font-size: 24px;
+  line-height: 1;
+  color: #facc15;
+  text-shadow: 0 2px 6px rgba(15, 23, 42, 0.75);
+  pointer-events: none;
+}
+
+.arcade-roulette-svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  filter: drop-shadow(0 8px 18px rgba(15, 23, 42, 0.22));
+}
+
+.arcade-roul-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.arcade-roul-btn {
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 1.5px solid #cbd5e1;
+  background: #ffffff;
+  font-size: 12px;
+  font-weight: 800;
+  color: #1e293b;
+  cursor: pointer;
+}
+
+.arcade-roul-btn.is-active {
+  border-color: #eab308;
+  background: #fef08a;
+  color: #713f12;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.25);
+}
+
+.arcade-roul-numgrid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.arcade-roul-num {
+  padding: 7px 4px;
+  border-radius: 8px;
+  border: 2px solid transparent;
+  font-size: 13px;
+  font-weight: 900;
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.arcade-roul-num.is-red {
+  background: #dc2626;
+}
+
+.arcade-roul-num.is-black {
+  background: #1e293b;
+}
+
+.arcade-roul-num.is-active {
+  border-color: #facc15;
+  box-shadow: 0 0 0 3px rgba(250, 204, 21, 0.45);
+  transform: translateY(-1px);
+}
+
+/* 喵喵 21 點綠絨牌桌 */
+.arcade-bj-table {
+  padding: 16px;
+  border-radius: 18px;
+  background: radial-gradient(circle at center, #15803d 0%, #14532d 100%);
+  border: 4px solid #78350f;
+  box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.35), 0 10px 24px rgba(15, 23, 42, 0.2);
+  color: #ffffff;
+}
+
+.arcade-bj-row {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arcade-bj-label {
+  font-size: 13.5px;
+  font-weight: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.arcade-bj-score {
+  background: rgba(0, 0, 0, 0.28);
+  padding: 2px 10px;
+  border-radius: 999px;
+  color: #fde047;
+  font-size: 12.5px;
+}
+
+.arcade-bj-cards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-height: 82px;
+  align-items: center;
+}
+
+.arcade-bj-divider {
+  border: none;
+  border-top: 1px dashed rgba(255, 255, 255, 0.26);
+  margin: 12px 0;
+}
+
+.arcade-card-face {
+  position: relative;
+  width: 56px;
+  height: 78px;
+  border-radius: 10px;
+  background: #fffdf8;
+  border: 1.5px solid #cbd5e1;
+  color: #0f172a;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.28);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 5px 6px;
+  font-weight: 900;
+}
+
+.arcade-card-face.is-red {
+  color: #dc2626;
+}
+
+.arcade-card-face.is-back {
+  background: linear-gradient(135deg, #be123c, #881337);
+  border-color: #fde047;
+  color: #fde047;
+  align-items: center;
+  justify-content: center;
+  font-size: 24px;
+}
+
+.arcade-card-corner {
+  font-size: 13px;
+  line-height: 1;
+}
+
+.arcade-card-center {
+  font-size: 24px;
+  line-height: 1;
+  align-self: center;
+}
+
+/* 考點記憶牌卡 */
+.arcade-memory-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.arcade-mem-card {
+  min-height: 92px;
+  padding: 8px;
+  border-radius: 12px;
+  border: 2px solid #cbd5e1;
+  background: linear-gradient(145deg, #1e293b, #334155);
+  color: #f8fafc;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  transition: transform 0.14s ease, border-color 0.15s ease, background 0.15s ease;
+}
+
+.arcade-mem-card:hover:not(:disabled) {
+  transform: translateY(-2px);
+  border-color: #facc15;
+}
+
+.arcade-mem-card.is-open {
+  background: #ffffff;
+  color: #0f172a;
+  border-color: #60a5fa;
+}
+
+.arcade-mem-card.is-matched {
+  background: #fefce8;
+  border-color: #eab308;
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.25);
+}
+
+.arcade-mem-back {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  font-size: 20px;
+}
+
+.arcade-mem-back span {
+  font-size: 11px;
+  font-weight: 800;
+  color: #cbd5e1;
+}
+
+.arcade-mem-inner {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+}
+
+.arcade-mem-badge {
+  padding: 1px 7px;
+  border-radius: 999px;
+  color: #ffffff;
+  font-size: 10.5px;
+  font-weight: 900;
+}
+
+.arcade-mem-icon {
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.arcade-mem-text {
+  font-size: 11.5px;
+  font-weight: 800;
+  line-height: 1.35;
+  word-break: break-word;
+}
+
+.arcade-memory-empty {
+  padding: 24px 14px;
+  border-radius: 14px;
+  border: 2px dashed #cbd5e1;
+  background: #f8fafc;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 700;
+  color: #64748b;
+}
+
+@media (max-width: 720px) {
+  .arcade-tabs {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .arcade-roulette-layout {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 640px) {
   .arcade-slot-reel {
     width: 64px;
@@ -3475,8 +3802,57 @@ body.is-photo-mode .photo-mode-bar {
     font-size: 32px;
   }
 
+  .arcade-roul-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .arcade-memory-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 6px;
+  }
+
+  .arcade-mem-card {
+    min-height: 82px;
+    padding: 6px;
+  }
+
+  .arcade-mem-text {
+    font-size: 10.5px;
+  }
+
   .arcade-race-hud {
     bottom: 76px;
     width: calc(100vw - 16px);
   }
 }
+
+/* 畫質保留在功能選單中，不遮擋遊戲視野。 */
+.menu-folder-drawer.is-folder-open {
+  max-height: calc(100dvh - 110px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.graphics-label {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  justify-content: center;
+  color: #204967;
+  font-size: 13px;
+  font-weight: 800;
+  border-radius: 14px;
+  background: #e1f5ff;
+  border: 1px solid #a6def8;
+}
+.graphics-label select {
+  color: #095b86;
+  cursor: pointer;
+  border: 0;
+  border-radius: 8px;
+  background: #fff;
+  min-height: 32px;
+  padding: 0 3px;
+  font: inherit;
+}
+.graphics-label select:focus-visible { outline: 2px solid #167fb8; }

@@ -325,7 +325,7 @@
       this.buoyVisited = new Set();
       this.buoyRoundCount = 0;
       this.rainbowMesh = null;
-      this.outlineEffect = null;
+      this.graphicsLevel = window.IslandVisuals ? window.IslandVisuals.recommended() : "standard";
       this.toonGradientMap = null;
       this.softGlowTex = null;
       this.stylizedMaterials = [];
@@ -352,6 +352,7 @@
       this.arcadeRace = null;
       this.arcadeRaceGateBar = null;
       this.arcadeCosmetics = { crown: null, aura: null };
+      this.arcadeRouletteDisc = null;
       this.arcadeCosmeticEquipped = new Set();
       this.arcadeCenter = { x: 50, z: 0, deckY: 2.6 };
 
@@ -364,7 +365,7 @@
       this.cameraMode = "follow"; // follow | overview
       this.chaseCam = true; // 跑酷追逐視角：跑動時鏡頭自動繞到角色背後（C 鍵切換）
       this.chaseDist = 6.2; // 原神／星鐵過肩探索鏡頭水平距離
-      this.chaseHeight = 0.42; // 相對注視點（胸肩上方）的鏡頭高度，呈微俯平視構圖
+      this.chaseHeight = 1.04; // 相對注視點（胸肩上方）的鏡頭高度，呈微俯平視構圖
       this.cameraTargetPos = null;
       this.controlsTargetPos = null;
       this.isTweening = false;
@@ -438,7 +439,6 @@
       // Dynamic FX pools
       this.oceanGeo = null;
       this.oceanMat = null;
-      this.oceanBaseY = [];
       this.clouds = [];
       this.starField = null;
       this.hemiLight = null;
@@ -540,7 +540,7 @@
       const THREE = window.THREE;
       if (this.toonGradientMap) return this.toonGradientMap;
       if (!THREE) return null;
-      const colors = new Uint8Array([138, 178, 212, 240]);
+      const colors = new Uint8Array([94, 150, 215, 251]);
       const gMap = new THREE.DataTexture(colors, 4, 1, THREE.LuminanceFormat);
       gMap.minFilter = THREE.NearestFilter;
       gMap.magFilter = THREE.NearestFilter;
@@ -594,27 +594,16 @@
       return 0.24;
     }
 
-    _ensureOutlineEffect() {
-      const THREE = window.THREE;
-      if (!this.outlineEffect && THREE && THREE.OutlineEffect && this.renderer) {
-        this.outlineEffect = new THREE.OutlineEffect(this.renderer, {
-          defaultThickness: 0.0022,
-          defaultColor: [0.18, 0.13, 0.12],
-          defaultAlpha: 0.85,
-          defaultKeepAlive: true
-        });
-      }
-      return this.outlineEffect;
+    setGraphicsLevel(level) {
+      if (!["light", "standard", "ultra"].includes(level)) return;
+      this.graphicsLevel = level;
+      if (this.visuals) this.visuals.apply(level);
     }
 
     _renderScene() {
       if (!this.isWebGL || !this.renderer || !this.scene || !this.camera) return;
-      const effect = this._ensureOutlineEffect();
-      if (effect) {
-        effect.render(this.scene, this.camera);
-      } else {
-        this.renderer.render(this.scene, this.camera);
-      }
+      // 角色邊光在材質內完成，不需再把整個場景重繪第二遍。
+      this.renderer.render(this.scene, this.camera);
     }
 
     captureSnapshotDataUrl() {
@@ -928,11 +917,9 @@
 
       this.renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: "high-performance" });
       this.renderer.setSize(width, height);
-      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.35));
       this.renderer.shadowMap.enabled = true;
       this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
       this.container.appendChild(this.renderer.domElement);
-      this._ensureOutlineEffect();
 
       if (THREE.OrbitControls) {
         this.controls = new THREE.OrbitControls(this.camera, this.renderer.domElement);
@@ -958,16 +945,6 @@
 
       this.sunLight = new THREE.DirectionalLight("#fff5dc", 0.48);
       this.sunLight.position.set(36, 68, 34);
-      this.sunLight.castShadow = true;
-      this.sunLight.shadow.mapSize.width = 1024;
-      this.sunLight.shadow.mapSize.height = 1024;
-      this.sunLight.shadow.camera.near = 10;
-      this.sunLight.shadow.camera.far = 260;
-      const d = 105;
-      this.sunLight.shadow.camera.left = -d;
-      this.sunLight.shadow.camera.right = d;
-      this.sunLight.shadow.camera.top = d;
-      this.sunLight.shadow.camera.bottom = -d;
       this.scene.add(this.sunLight);
 
       this.rimLight = new THREE.DirectionalLight("#9ad0ff", 0.16);
@@ -986,6 +963,8 @@
       this.fishingBiteActive = false;
       this.focusModeActive = false;
       this._focusSavedPose = null;
+      this.visuals = new window.IslandVisuals(this, this.graphicsLevel);
+      this.details = new window.IslandDetails(this);
       this._buildSkyDome();
       this._buildStarField();
       this._buildOcean();
@@ -1004,6 +983,7 @@
       this._buildBoat();
       this._buildWalkerCat();
       this._buildPanther();
+      this.details.finish();
       this._pantherRigUrls = {
         m: "assets/panther_3d.glb?v=5",
         f: "assets/panther_f_3d.glb?v=5",
@@ -1043,6 +1023,8 @@
     _buildSkyDome() {
       const THREE = window.THREE;
       this.skyUniforms = {
+        uQuality: this.visuals.quality,
+        uNoise: this.visuals.noise,
         uTime: { value: 0 },
         uTopColor: { value: new THREE.Color("#2b7ce5") },
         uMidColor: { value: new THREE.Color("#73c5f8") },
@@ -1070,65 +1052,12 @@
           "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
           "}"
         ].join("\n"),
-        fragmentShader: [
-          "uniform float uTime;",
-          "uniform vec3 uTopColor;",
-          "uniform vec3 uMidColor;",
-          "uniform vec3 uHorizonColor;",
-          "uniform vec3 uFogColor;",
-          "uniform vec3 uSunDir;",
-          "uniform vec3 uSunColor;",
-          "uniform vec3 uCloudColor;",
-          "uniform vec3 uCloudShade;",
-          "uniform float uNightMix;",
-          "varying vec3 vDir;",
-          "float hash21(vec2 p) {",
-          "  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453123);",
-          "}",
-          "float vnoise(vec2 p) {",
-          "  vec2 i = floor(p);",
-          "  vec2 f = fract(p);",
-          "  f = f * f * (3.0 - 2.0 * f);",
-          "  float a = hash21(i);",
-          "  float b = hash21(i + vec2(1.0, 0.0));",
-          "  float c = hash21(i + vec2(0.0, 1.0));",
-          "  float d = hash21(i + vec2(1.0, 1.0));",
-          "  return mix(mix(a, b, f.x), mix(c, d, f.x), f.y);",
-          "}",
-          "float fbm(vec2 p) {",
-          "  float v = 0.0;",
-          "  float a = 0.5;",
-          "  for (int i = 0; i < 4; i++) {",
-          "    v += a * vnoise(p);",
-          "    p = p * 2.03 + vec2(17.1, 31.7);",
-          "    a *= 0.5;",
-          "  }",
-          "  return v;",
-          "}",
-          "void main() {",
-          "  vec3 d = normalize(vDir);",
-          "  float h = clamp(d.y, 0.0, 1.0);",
-          "  vec3 sky = mix(uHorizonColor, uMidColor, smoothstep(0.0, 0.24, h));",
-          "  sky = mix(sky, uTopColor, smoothstep(0.18, 0.78, h));",
-          "  if (d.y < 0.0) {",
-          "    sky = mix(uHorizonColor, uFogColor, smoothstep(0.0, -0.18, d.y));",
-          "  }",
-          "  float sunDot = max(dot(d, normalize(uSunDir)), 0.0);",
-          "  sky += uSunColor * (pow(sunDot, 10.0) * mix(0.32, 0.14, uNightMix) + smoothstep(0.9965, 0.9994, sunDot) * 0.95);",
-          "  if (d.y > 0.03) {",
-          "    vec2 cuv = d.xz / (d.y + 0.16) * 0.62 + vec2(uTime * 0.012, uTime * 0.004);",
-          "    float n = fbm(cuv * 1.45);",
-          "    float cMask = smoothstep(0.50, 0.74, n) * smoothstep(0.03, 0.22, d.y) * (1.0 - smoothstep(0.68, 0.95, d.y));",
-          "    float lightSide = smoothstep(0.45, 0.78, fbm(cuv * 1.45 + uSunDir.xz * 0.08));",
-          "    vec3 cloudCol = mix(uCloudShade, uCloudColor, lightSide);",
-          "    sky = mix(sky, cloudCol, cMask * mix(0.76, 0.22, uNightMix));",
-          "  }",
-          "  gl_FragColor = vec4(sky, 1.0);",
-          "}"
-        ].join("\n")
+        fragmentShader: window.IslandVisuals.sky
       });
       this._disableOutline(skyMat, null);
       const skyMesh = new THREE.Mesh(skyGeo, skyMat);
+      this.skyMesh = skyMesh;
+      skyMesh.renderOrder = -100;
       this.scene.add(skyMesh);
 
       // 遠海地平線群島與青黛山嵐剪影環（增添《原神》開闊大世界視距層次）
@@ -1143,7 +1072,7 @@
           "varying float vAngle;",
           "varying float vV;",
           "void main() {",
-          "  vAngle = atan(position.z, position.x);",
+          "  vAngle = (0.25 - uv.x) * 6.28318530718;",
           "  vV = uv.y;",
           "  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);",
           "}"
@@ -1172,7 +1101,7 @@
       });
       this._disableOutline(ridgeMat, null);
       const ridgeMesh = new THREE.Mesh(ridgeGeo, ridgeMat);
-      ridgeMesh.position.y = 8.5;
+      ridgeMesh.position.y = 17.0;
       this.scene.add(ridgeMesh);
     }
 
@@ -1207,20 +1136,8 @@
 
     _buildOcean() {
       const THREE = window.THREE;
-      const oceanGeo = new THREE.PlaneGeometry(760, 760, 56, 56);
+      const oceanGeo = new THREE.PlaneGeometry(760, 760, 192, 192);
       oceanGeo.rotateX(-Math.PI / 2);
-
-      const posAttr = oceanGeo.attributes.position;
-      this.oceanBaseY = [];
-      for (let i = 0; i < posAttr.count; i++) {
-        this.oceanBaseY.push(posAttr.getY(i));
-      }
-
-      const islVecs = [new THREE.Vector3(0, 0, 16.0)];
-      (this.islandsData || []).slice(0, 6).forEach((isl) => {
-        islVecs.push(new THREE.Vector3(isl.position.x, isl.position.z, (isl.radius || 26.5) * 0.88));
-      });
-      while (islVecs.length < 7) islVecs.push(new THREE.Vector3(999, 999, 1));
       const reefIsl = (this.islandsData || []).find((i) => i.id === "listening");
       const reefPos = reefIsl ? new THREE.Vector2(reefIsl.position.x, reefIsl.position.z) : new THREE.Vector2(68, -40);
 
@@ -1231,95 +1148,30 @@
         uLagoonColor: { value: new THREE.Color("#45ece0") },
         uFoamColor: { value: new THREE.Color("#ffffff") },
         uFogColor: { value: new THREE.Color("#b8e2f8") },
-        uFogDensity: { value: 0.0011 },
+        uFogDensity: this.visuals.fog,
         uReefCenter: { value: reefPos },
-        uReefRadius: { value: 40.0 },
-        uIslands: { value: islVecs }
+        uNoise: this.visuals.noise,
+        uQuality: this.visuals.quality,
+        uCoast: { value: this.visuals.coast.texture },
+        uHorizonColor: this.skyUniforms.uHorizonColor,
+        uTopColor: this.skyUniforms.uTopColor,
+        uCloudColor: this.skyUniforms.uCloudColor,
+        uSunDir: this.skyUniforms.uSunDir,
+        uSunColor: this.skyUniforms.uSunColor,
+        uNightMix: this.skyUniforms.uNightMix
       };
 
       const oceanMat = new THREE.ShaderMaterial({
         uniforms: this.oceanUniforms,
-        vertexShader: [
-          "varying vec3 vWorldPos;",
-          "void main() {",
-          "  vec4 wp = modelMatrix * vec4(position, 1.0);",
-          "  vWorldPos = wp.xyz;",
-          "  gl_Position = projectionMatrix * viewMatrix * wp;",
-          "}"
-        ].join("\n"),
-        fragmentShader: [
-          "uniform float uTime;",
-          "uniform vec3 uShallowColor;",
-          "uniform vec3 uDeepColor;",
-          "uniform vec3 uLagoonColor;",
-          "uniform vec3 uFoamColor;",
-          "uniform vec3 uFogColor;",
-          "uniform float uFogDensity;",
-          "uniform vec2 uReefCenter;",
-          "uniform float uReefRadius;",
-          "uniform vec3 uIslands[7];",
-          "varying vec3 vWorldPos;",
-          "float hash2(vec2 p) {",
-          "  return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);",
-          "}",
-          "float vnoise(vec2 p) {",
-          "  vec2 i = floor(p);",
-          "  vec2 f = fract(p);",
-          "  vec2 u = f * f * (3.0 - 2.0 * f);",
-          "  float a = hash2(i);",
-          "  float b = hash2(i + vec2(1.0, 0.0));",
-          "  float c = hash2(i + vec2(0.0, 1.0));",
-          "  float d = hash2(i + vec2(1.0, 1.0));",
-          "  return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);",
-          "}",
-          "float fbmWater(vec2 p) {",
-          "  float v = 0.0;",
-          "  float a = 0.5;",
-          "  mat2 rot = mat2(0.8, 0.6, -0.6, 0.8);",
-          "  for (int i = 0; i < 3; i++) {",
-          "    v += a * vnoise(p);",
-          "    p = rot * p * 2.03 + vec2(13.1, 17.7);",
-          "    a *= 0.5;",
-          "  }",
-          "  return v;",
-          "}",
-          "void main() {",
-          "  vec2 wpUv = vWorldPos.xz * 0.045;",
-          "  float warpOff = fbmWater(wpUv * 0.75 + vec2(uTime * 0.04, uTime * 0.025));",
-          "  float coastWarp = (fbmWater(vWorldPos.xz * 0.08 + vec2(uTime * 0.05, -uTime * 0.04)) - 0.5) * 2.8;",
-          "  float minDist = 100.0;",
-          "  for (int i = 0; i < 7; i++) {",
-          "    float d = length(vWorldPos.xz - uIslands[i].xy) - uIslands[i].z + coastWarp;",
-          "    minDist = min(minDist, d);",
-          "  }",
-          "  float shallowBlend = smoothstep(0.0, 6.2, max(0.0, minDist));",
-          "  vec3 col = mix(uShallowColor, uDeepColor, shallowBlend);",
-          "  float reefDist = length(vWorldPos.xz - uReefCenter) + coastWarp * 1.05;",
-          "  float reefLagoon = 1.0 - smoothstep(18.0, uReefRadius, reefDist);",
-          "  col = mix(col, uLagoonColor, reefLagoon * 0.84);",
-          "  float swell = fbmWater(wpUv + vec2(warpOff * 0.85, -warpOff * 0.65) + vec2(uTime * 0.07, -uTime * 0.05));",
-          "  float ripple = fbmWater(vWorldPos.xz * 0.13 + vec2(swell * 1.15, warpOff * 0.9) - vec2(uTime * 0.12, uTime * 0.08));",
-          "  float distCam = length(cameraPosition - vWorldPos);",
-          "  float distFade = 1.0 - smoothstep(95.0, 240.0, distCam);",
-          "  col = mix(col, mix(uDeepColor, uShallowColor, 0.55), smoothstep(0.32, 0.74, swell) * 0.42);",
-          "  float crest = smoothstep(0.62, 0.82, ripple) * distFade;",
-          "  col = mix(col, mix(uShallowColor, uFoamColor, 0.50), crest * 0.28);",
-          "  float outerReefFoam = (1.0 - smoothstep(0.0, 2.2, abs(reefDist - (uReefRadius - 2.2)))) * smoothstep(0.25, 0.75, sin(reefDist * 2.2 - uTime * 2.4) * 0.5 + 0.5);",
-          "  float shorePulse = sin(minDist * 3.4 - uTime * 2.4 + (warpOff - 0.5) * 2.6);",
-          "  float shoreFoam = (1.0 - smoothstep(0.0, 2.5, max(0.0, minDist))) * smoothstep(0.32, 0.80, shorePulse + 0.3);",
-          "  float tightEdge = 1.0 - smoothstep(0.0, 0.9, max(0.0, minDist));",
-          "  col = mix(col, uFoamColor, clamp(max(max(shoreFoam * 0.52, tightEdge * 0.55), outerReefFoam * 0.65), 0.0, 0.85));",
-          "  float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);",
-          "  col = mix(col, uFogColor, clamp(fogFactor, 0.0, 1.0));",
-          "  gl_FragColor = vec4(col, 1.0);",
-          "}"
-        ].join("\n")
+        transparent: true,
+        vertexShader: window.IslandVisuals.oceanVertex,
+        fragmentShader: window.IslandVisuals.oceanFragment
       });
       this._disableOutline(oceanMat);
 
       const oceanMesh = new THREE.Mesh(oceanGeo, oceanMat);
       oceanMesh.position.y = -0.35;
-      oceanMesh.receiveShadow = true;
+      oceanMesh.renderOrder = -5;
       this.scene.add(oceanMesh);
       this.oceanGeo = oceanGeo;
       this.oceanMat = oceanMat;
@@ -1928,7 +1780,7 @@
 
     _prepareGltfMeshes(model, isPantherSlot, clickData = null) {
       const THREE = window.THREE;
-      const useShadows = Boolean(isPantherSlot || (clickData && clickData.isHub));
+      const useShadows = Boolean(isPantherSlot || (clickData && (clickData.isHub || clickData.islandId)));
       const isArchitectural = Boolean(clickData && (clickData.isHub || clickData.islandId));
       const outlineThickness = isPantherSlot ? 0.0016 : null;
       const gradMap = this._getToonGradientMap();
@@ -1940,7 +1792,7 @@
       model.traverse((n) => {
         if (n.isMesh) {
           n.castShadow = useShadows;
-          n.receiveShadow = Boolean(clickData && clickData.isHub);
+          n.receiveShadow = useShadows;
           if (n.isSkinnedMesh) n.frustumCulled = false;
 
           const mat = n.material;
@@ -1960,7 +1812,7 @@
             if (mat.normalMap) {
               mat.normalMap.anisotropy = maxAniso;
               toonParams.normalMap = mat.normalMap;
-              toonParams.normalScale = new THREE.Vector2(0.35, 0.35);
+              toonParams.normalScale = new THREE.Vector2(0.52, 0.52);
             }
             if (mat.map) {
               mat.map.anisotropy = maxAniso;
@@ -1976,31 +1828,18 @@
             const toonMat = new THREE.MeshToonMaterial(toonParams);
             toonMat.userData = Object.assign({}, toonMat.userData, { isArchMat: isArchitectural });
             this._disableOutline(toonMat, outlineThickness);
+            // r128 的 GLB 貼圖會先轉成線性值。此場景以顯示色繪製，僅校正這一類貼圖。
+            toonMat.userData.hero = isPantherSlot;
+            toonMat.onBeforeCompile = window.IslandVisuals.shadeModel;
+            toonMat.customProgramCacheKey = function () {
+              return "island-toon-" + Number(this.userData.hero) + "-" + (this.map ? this.map.encoding : 0);
+            };
             n.material = toonMat;
             if (toonParams.emissiveMap) {
               this.stylizedMaterials.push(toonMat);
             }
           } else if (mat && mat.isMeshToonMaterial) {
             this._disableOutline(mat, outlineThickness);
-          }
-
-          if (isPantherSlot && n.material && n.material.isMeshToonMaterial && !n.material.userData._rimPatched) {
-            n.material.userData = Object.assign({}, n.material.userData, { _rimPatched: true });
-            n.material.onBeforeCompile = (shader) => {
-              if (shader.fragmentShader && shader.fragmentShader.includes("#include <dithering_fragment>")) {
-                shader.fragmentShader = shader.fragmentShader.replace(
-                  "#include <dithering_fragment>",
-                  [
-                    "vec3 rimN = normalize(normal);",
-                    "vec3 rimV = normalize(vViewPosition);",
-                    "float rimAmt = pow(1.0 - clamp(abs(dot(rimN, rimV)), 0.0, 1.0), 2.4);",
-                    "gl_FragColor.rgb += vec3(0.32, 0.46, 0.68) * rimAmt * 0.65;",
-                    "#include <dithering_fragment>"
-                  ].join("\n")
-                );
-              }
-            };
-            n.material.needsUpdate = true;
           }
 
           if (isPantherSlot) {
@@ -3889,6 +3728,7 @@
 
       const uniforms = {
         uTime: { value: 0 },
+        ...THREE.UniformsUtils.clone(THREE.UniformsLib.lights),
         uTexGrass: { value: env.grass },
         uTexPlaza: { value: env.plaza },
         uTexCliff: { value: env.cliff },
@@ -3904,7 +3744,7 @@
         uSunDir: { value: new THREE.Vector3(0.42, 0.78, 0.44).normalize() },
         uSunTint: { value: new THREE.Color("#ffffff") },
         uFogColor: { value: new THREE.Color("#b8e2f8") },
-        uFogDensity: { value: 0.0011 },
+        uFogDensity: this.visuals.fog,
         uNightMix: { value: 0.0 },
         uIsHub: { value: isHub ? 1.0 : 0.0 },
         uBiomeMode: { value: biomeMode },
@@ -3915,7 +3755,10 @@
 
       const mat = new THREE.ShaderMaterial({
         uniforms,
+        lights: true,
         vertexShader: [
+          "#include <common>",
+          "#include <shadowmap_pars_vertex>",
           "varying vec3 vLocalPos;",
           "varying vec3 vLocalNormal;",
           "varying vec3 vWorldPos;",
@@ -3926,11 +3769,20 @@
           "  vec4 wp = modelMatrix * vec4(position, 1.0);",
           "  vWorldPos = wp.xyz;",
           "  vWorldNormal = normalize(mat3(modelMatrix) * normal);",
+          "  vec3 transformedNormal = normalMatrix * normal;",
+          "  vec4 worldPosition = wp;",
+          "  #include <shadowmap_vertex>",
           "  gl_Position = projectionMatrix * viewMatrix * wp;",
           "}"
         ].join("\n"),
         fragmentShader: [
           "uniform float uTime;",
+          "#include <common>",
+          "#include <packing>",
+          "#include <bsdfs>",
+          "#include <lights_pars_begin>",
+          "#include <shadowmap_pars_fragment>",
+          "#include <shadowmask_pars_fragment>",
           "uniform sampler2D uTexGrass;",
           "uniform sampler2D uTexPlaza;",
           "uniform sampler2D uTexCliff;",
@@ -3988,7 +3840,7 @@
           "  float detail = fbm(p * 0.55);",
           "  float ndl = dot(normalize(vWorldNormal), normalize(uSunDir)) * 0.5 + 0.5;",
           "  float cel = mix(0.36, 1.0, smoothstep(0.36, 0.64, ndl));",
-          "  float cloud = smoothstep(0.54, 0.80, fbm(vWorldPos.xz * 0.032 + vec2(uTime * 0.24, -uTime * 0.13)));",
+          "  float cloud = smoothstep(0.54, 0.80, fbm(vWorldPos.xz * 0.032 + vec2(uTime * 0.009, -uTime * 0.004)));",
           "  vec3 gRawA = texture2D(uTexGrass, p * 0.22).rgb;",
           "  vec3 gRawB = texture2D(uTexGrass, p * 0.085 + vec2(0.37, 0.19)).rgb;",
           "  float gLum = dot(gRawA * 0.68 + gRawB * 0.32, vec3(0.30, 0.59, 0.11));",
@@ -4047,7 +3899,17 @@
           "  float stoneTone = clamp((pLum - 0.50) * 1.45 + 0.5, 0.0, 1.0);",
           "  vec3 stoneCol = mix(uStoneDark * 0.84, uStoneLight * 1.08, stoneTone);",
           "  stoneCol = mix(stoneCol, mix(stoneCol, uAccentColor, 0.30), trimMask * 0.85);",
-          "  stoneCol *= mix(0.86, 1.04, cel);",
+          "  vec2 tile = p * vec2(0.98, 1.48);",
+          "  tile.x += mod(floor(tile.y),2.0)*0.5;",
+          "  vec2 edge = abs(fract(tile)-0.5);",
+          "  float joint = smoothstep(0.462,0.5,max(edge.x,edge.y));",
+          "  float closeView = 1.0-smoothstep(10.0,32.0,length(cameraPosition-vWorldPos));",
+          "  stoneCol *= mix(0.85,1.01,cel)*(1.0+closeView*(0.075*(hash21(floor(tile))-0.5)-joint*0.16));",
+          "  if (uIsHub>0.5) {",
+          "    float radius = length(p-vec2(0.0,1.2));",
+          "    float inset = min(abs(radius-2.58),abs(radius-2.73));",
+          "    stoneCol = mix(stoneCol,uAccentColor,(1.0-smoothstep(0.018,0.045,inset))*0.57*closeView);",
+          "  }",
           "  float shoulder = smoothstep(0.03, 0.42, stoneMask) * (1.0 - smoothstep(0.56, 0.96, stoneMask));",
           "  vec3 soilCol = mix(uGrassDark * 0.72, uStoneDark * 0.82, detail) * mix(0.86, 1.02, cel);",
           "  vec3 col = mix(grassCol, stoneCol, stoneMask * 0.96);",
@@ -4091,7 +3953,11 @@
           "  col = mix(col, sandFinal, sandMask);",
           "  float surfLine = (1.0 - smoothstep(-0.22, 0.22, h)) * smoothstep(-0.45, -0.15, h);",
           "  col = mix(col, vec3(0.95, 0.99, 1.0), surfLine * 0.45);",
+          "  float strata = sin(h*9.0 + macro*5.2 + detail*2.0);",
+          "  col *= 1.0 + cliffSlope * (strata*0.045 + (detail-0.5)*0.12);",
           "  col *= uSunTint;",
+          "  float shade = (1.0-getShadowMask()) * (1.0-smoothstep(13.0,22.0,length(vWorldPos-cameraPosition)));",
+          "  col *= mix(vec3(1.0),vec3(0.62,0.71,0.84),shade);",
           "  col = mix(col, col * vec3(0.42, 0.52, 0.72), uNightMix * 0.72);",
           "  float distCam = length(cameraPosition - vWorldPos);",
           "  float fogFactor = 1.0 - exp(-uFogDensity * uFogDensity * distCam * distCam);",
@@ -4151,7 +4017,7 @@
         uTipColor: { value: tipCol },
         uFlowerColor: { value: new THREE.Color((theme.foliageColors && theme.foliageColors[0]) || "#ffd32a") },
         uFogColor: { value: new THREE.Color("#b8e2f8") },
-        uFogDensity: { value: 0.0011 },
+        uFogDensity: this.visuals.fog,
         uNightMix: { value: 0.0 }
       };
 
@@ -4175,7 +4041,7 @@
           "  vec4 wp = modelMatrix * lp;",
           "  float h = fract(sin(dot(wOrig.xz, vec2(12.9898, 78.233))) * 43758.5453);",
           "  vRand = h;",
-          "  float sway = sin(uTime * 2.1 + wOrig.x * 0.45 + wOrig.z * 0.38 + h * 6.28) * 0.14",
+          "  float sway = sin(uTime * 1.75 + wOrig.x * 0.51 + wOrig.z * 0.38 + h * 1.7) * 0.145",
           "             + cos(uTime * 3.3 + wOrig.z * 0.72) * 0.05;",
           "  float bend = uv.y * uv.y;",
           "  wp.x += sway * bend;",
@@ -4274,6 +4140,7 @@
       });
       inst.instanceMatrix.needsUpdate = true;
       group.add(inst);
+      this.visuals.meadow(inst, group);
 
       // 點綴 3D 立體野花朵（沿合法草坡叢生，完全避開石徑與建築）
       const flowerStride = isHub ? 7 : 6;
@@ -4306,6 +4173,7 @@
         instFlower.instanceMatrix.needsUpdate = true;
         if (instFlower.instanceColor) instFlower.instanceColor.needsUpdate = true;
         group.add(instFlower);
+        this.visuals.meadow(instFlower, group);
       }
     }
 
@@ -4338,6 +4206,7 @@
       );
       hubTerrain.userData = { isHub: true };
       hub.add(hubTerrain);
+      this.visuals.coast.trace(hubTerrain, 0, 0, 84);
       this.clickTargets.push(hubTerrain);
 
       // 環形廣場石欄緣邊（手繪石磚材質，與擴大 12.6m 星形要塞廣場齊平）
@@ -4547,6 +4416,7 @@
 
       this.scene.add(hub);
       this.hubGroup = hub;
+      this.details.plaza(hub, fountain, hubY);
     }
 
     _buildRadiatingBridges() {
@@ -4693,6 +4563,7 @@
           bridgeGroup.add(gate);
         });
 
+        this.details.bridge(bridgeGroup, meta, island);
         this.scene.add(bridgeGroup);
       });
     }
@@ -4804,6 +4675,7 @@
         36
       );
       terrain.position.set(cx, 0, cz);
+      this.visuals.coast.trace(terrain, cx, cz, 72);
       terrain.userData = { isArcade: true };
       group.add(terrain);
       this.clickTargets.push(terrain);
@@ -4901,7 +4773,7 @@
       );
       trackBed.position.set(49.9, deckY + 0.04, -1.2);
       trackBed.receiveShadow = true;
-      trackBed.userData = { isArcade: true };
+      trackBed.userData = { isArcade: true, arcadeTab: "race" };
       group.add(trackBed);
       this.clickTargets.push(trackBed);
 
@@ -4914,7 +4786,7 @@
         );
         laneStrip.position.set(49.9, deckY + 0.11, lz);
         laneStrip.receiveShadow = true;
-        laneStrip.userData = { isArcade: true };
+        laneStrip.userData = { isArcade: true, arcadeTab: "race" };
         group.add(laneStrip);
         this.clickTargets.push(laneStrip);
       });
@@ -4979,7 +4851,7 @@
         })
       );
       finishBanner.position.set(59.5, deckY + 3.05, -1.2);
-      finishBanner.userData = { isArcade: true };
+      finishBanner.userData = { isArcade: true, arcadeTab: "race" };
       this.clickTargets.push(finishBanner);
       group.add(finishBanner);
 
@@ -5076,7 +4948,7 @@
       slotBooth.add(sbBody, sbScreen, sbRoof, sbTop);
       slotBooth.traverse((c) => {
         if (c.isMesh) {
-          c.userData = { isArcade: true };
+          c.userData = { isArcade: true, arcadeTab: "slot" };
           this.clickTargets.push(c);
         }
       });
@@ -5106,12 +4978,159 @@
       prizeBooth.add(pbBody, pbRoof, pbSign);
       prizeBooth.traverse((c) => {
         if (c.isMesh) {
-          c.userData = { isArcade: true };
+          c.userData = { isArcade: true, arcadeTab: "rewards" };
           this.clickTargets.push(c);
         }
       });
       group.add(prizeBooth);
       this._addBoxCollider(55.8, 6.4, 1.05, 0.85, 0, deckY + 3.0);
+
+      // 西側 3D 迷你幸運輪盤立台 (x = 41.2, z = 5.2)
+      const wheelStand = new THREE.Group();
+      wheelStand.position.set(41.2, deckY, 5.2);
+      const wheelBase = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.2, 0.72), goldMat);
+      wheelBase.position.y = 0.1;
+      wheelBase.castShadow = true;
+      wheelStand.add(wheelBase);
+      [-1.04, 1.04].forEach((lx) => {
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.16, 2.55, 0.22), railRedMat);
+        leg.position.set(lx, 1.375, 0);
+        leg.castShadow = true;
+        wheelStand.add(leg);
+      });
+      const wheelTopBar = new THREE.Mesh(new THREE.BoxGeometry(2.3, 0.16, 0.26), goldMat);
+      wheelTopBar.position.set(0, 2.66, 0);
+      wheelStand.add(wheelTopBar);
+      const wheelPointer = new THREE.Mesh(new THREE.ConeGeometry(0.16, 0.34, 8), railRedMat);
+      wheelPointer.rotation.x = Math.PI;
+      wheelPointer.position.set(0, 2.46, 0.08);
+      wheelStand.add(wheelPointer);
+
+      const wheelCanvas = document.createElement("canvas");
+      wheelCanvas.width = 256;
+      wheelCanvas.height = 256;
+      const wctx = wheelCanvas.getContext("2d");
+      if (wctx) {
+        wctx.fillStyle = "#1e293b";
+        wctx.fillRect(0, 0, 256, 256);
+        const segN = 13;
+        const sliceAng = (Math.PI * 2) / segN;
+        for (let i = 0; i < segN; i++) {
+          const a0 = i * sliceAng - Math.PI / 2;
+          const a1 = a0 + sliceAng;
+          wctx.beginPath();
+          wctx.moveTo(128, 128);
+          wctx.arc(128, 128, 118, a0, a1);
+          wctx.closePath();
+          wctx.fillStyle = i === 0 ? "#ffd32a" : i % 2 === 1 ? "#dc2626" : "#1e293b";
+          wctx.fill();
+          wctx.strokeStyle = "#f59e0b";
+          wctx.lineWidth = 2.5;
+          wctx.stroke();
+        }
+        wctx.beginPath();
+        wctx.arc(128, 128, 118, 0, Math.PI * 2);
+        wctx.strokeStyle = "#f59e0b";
+        wctx.lineWidth = 10;
+        wctx.stroke();
+        wctx.beginPath();
+        wctx.arc(128, 128, 22, 0, Math.PI * 2);
+        wctx.fillStyle = "#ffd32a";
+        wctx.fill();
+      }
+      const wheelFaceTex = new THREE.CanvasTexture(wheelCanvas);
+      if (THREE.sRGBEncoding) wheelFaceTex.encoding = THREE.sRGBEncoding;
+      wheelFaceTex.needsUpdate = true;
+      const wheelFaceMat = new THREE.MeshBasicMaterial({ map: wheelFaceTex });
+
+      const discPivot = new THREE.Group();
+      discPivot.position.set(0, 1.48, 0);
+      const discMesh = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.92, 0.92, 0.12, 26),
+        [goldMat, wheelFaceMat, wheelFaceMat]
+      );
+      discMesh.rotation.x = Math.PI / 2;
+      const discHub = new THREE.Mesh(new THREE.CylinderGeometry(0.15, 0.15, 0.22, 12), goldMat);
+      discHub.rotation.x = Math.PI / 2;
+      discPivot.add(discMesh, discHub);
+      wheelStand.add(discPivot);
+      this.arcadeRouletteDisc = discPivot;
+
+      wheelStand.traverse((c) => {
+        if (c.isMesh) {
+          c.userData = { isArcade: true, arcadeTab: "roulette" };
+          this.clickTargets.push(c);
+        }
+      });
+      group.add(wheelStand);
+      this._addCircleCollider(41.2, 5.2, 0.95, deckY + 2.8);
+
+      // 東側 3D 撲克＆記憶牌桌 (x = 58.6, z = 5.2)
+      const cardTable = new THREE.Group();
+      cardTable.position.set(58.6, deckY, 5.2);
+      const walnutMat = new THREE.MeshStandardMaterial({ color: "#78350f", roughness: 0.62 });
+      const feltMat = new THREE.MeshStandardMaterial({ color: "#15803d", roughness: 0.78 });
+      const cardWhiteMat = new THREE.MeshStandardMaterial({ color: "#fffbeb", roughness: 0.45 });
+      const tableLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.34, 0.86, 12), walnutMat);
+      tableLeg.position.y = 0.43;
+      tableLeg.castShadow = true;
+      const tableWoodTop = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 0.1, 20), walnutMat);
+      tableWoodTop.position.y = 0.9;
+      tableWoodTop.castShadow = true;
+      const tableFelt = new THREE.Mesh(new THREE.CylinderGeometry(1.02, 1.02, 0.04, 20), feltMat);
+      tableFelt.position.y = 0.955;
+      tableFelt.receiveShadow = true;
+      cardTable.add(tableLeg, tableWoodTop, tableFelt);
+
+      [
+        { x: -0.26, z: 0.12, ry: 0.22, back: false },
+        { x: -0.02, z: -0.14, ry: -0.18, back: true },
+        { x: 0.24, z: 0.16, ry: 0.36, back: false },
+        { x: 0.18, z: -0.26, ry: -0.32, back: true }
+      ].forEach((cp) => {
+        const cardMesh = new THREE.Mesh(
+          new THREE.BoxGeometry(0.24, 0.02, 0.34),
+          cp.back ? railRedMat : cardWhiteMat
+        );
+        cardMesh.position.set(cp.x, 0.985, cp.z);
+        cardMesh.rotation.y = cp.ry;
+        cardTable.add(cardMesh);
+      });
+      [
+        { x: -0.48, z: 0.36, h: 0.12 },
+        { x: 0.48, z: -0.28, h: 0.16 }
+      ].forEach((ch) => {
+        const chipStack = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 0.1, ch.h, 10), goldMat);
+        chipStack.position.set(ch.x, 0.97 + ch.h * 0.5, ch.z);
+        cardTable.add(chipStack);
+      });
+      [-1.42, 1.42].forEach((sx) => {
+        const stoolLeg = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.14, 0.52, 8), walnutMat);
+        stoolLeg.position.set(sx, 0.26, 0);
+        const stoolSeat = new THREE.Mesh(new THREE.CylinderGeometry(0.28, 0.26, 0.1, 12), railRedMat);
+        stoolSeat.position.set(sx, 0.55, 0);
+        stoolSeat.castShadow = true;
+        cardTable.add(stoolLeg, stoolSeat);
+      });
+      const cardPost = new THREE.Mesh(new THREE.CylinderGeometry(0.06, 0.08, 0.86, 8), goldMat);
+      cardPost.position.set(0, 1.32, -0.92);
+      const cardSignFaceMat = new THREE.MeshBasicMaterial({
+        map: this._makeArcadeCanvasSign("🃏 21點・記憶牌", "#14532d", "#ffd32a", 320, 96)
+      });
+      const cardSignBoard = new THREE.Mesh(
+        new THREE.BoxGeometry(1.92, 0.46, 0.1),
+        [goldMat, goldMat, goldMat, goldMat, cardSignFaceMat, cardSignFaceMat]
+      );
+      cardSignBoard.position.set(0, 1.72, -0.92);
+      cardTable.add(cardPost, cardSignBoard);
+      cardTable.traverse((c) => {
+        if (c.isMesh) {
+          c.userData = { isArcade: true, arcadeTab: "blackjack" };
+          this.clickTargets.push(c);
+        }
+      });
+      group.add(cardTable);
+      this._addCircleCollider(58.6, 5.2, 1.25, deckY + 2.4);
 
       // 互動熱點：走到觀賽平台即可開啟遊樂城
       this.interactableSpots.push({
@@ -5121,6 +5140,7 @@
         label: "🎪 進入遊樂城"
       });
 
+      this.details.festival(group, deckY, { tentGroup, tentRoof, slotBooth, prizeBooth, wheelStand, cardTable });
       this.arcadeGroup = group;
       this.scene.add(group);
     }
@@ -5887,6 +5907,7 @@
       const terrainMesh = this._createSculptedTerrainMesh(r * prof.outerScale, heightFn, terrainMat, 104, 60);
       terrainMesh.userData = { islandId: island.id };
       group.add(terrainMesh);
+      this.visuals.coast.trace(terrainMesh, group.position.x, group.position.z, 104);
       this.clickTargets.push(terrainMesh);
 
       // 聖殿高台雕花石欄緣邊（南向樓梯口留白開口式馬蹄鐵護欄 ＋ 雙側端柱）
@@ -5989,6 +6010,7 @@
       this._buildWalkingPath(group, island, r, seed, heightFn, resolvedAlcoves, occ);
 
       this.scene.add(group);
+      this.details.island(group, island, prof, heightFn, theme);
       this.islandGroups.set(island.id, group);
     }
 
@@ -6635,6 +6657,7 @@
         });
       });
 
+      this.details.mist(wfGroup, group.position);
       group.add(wfGroup);
     }
 
@@ -8407,7 +8430,8 @@
       // Ground contact shadow independent of Y jump altitude
       const shadowMat = this._disableOutline(
         new THREE.MeshBasicMaterial({
-          color: "#091322",
+          color: "#302339",
+          map: this._getSoftGlowTex(),
           transparent: true,
           opacity: 0.42,
           depthWrite: false
@@ -9686,21 +9710,21 @@
           fog: "#b8e2f8",
           hemiSky: "#e8f5ff",
           hemiGround: "#5c8ca8",
-          hemiInt: 0.5,
+          hemiInt: 0.61,
           sunColor: "#fff4d9",
-          sunInt: 0.48,
+          sunInt: 0.68,
           rimInt: 0.16,
-          shallow: "#5fd0e8",
-          deep: "#2d8fca",
+          shallow: "#39daca",
+          deep: "#095395",
           lagoon: "#45ece0",
           foam: "#ffffff",
-          starOpacity: 0.08,
+          starOpacity: 0.0,
           rainbow: true,
           winColor: "#bae6fd",
-          skyTop: "#2374e0",
-          skyMid: "#6fc2f7",
-          skyHorizon: "#dcf2ff",
-          skySun: "#fff7da",
+          skyTop: "#1857c1",
+          skyMid: "#50aeef",
+          skyHorizon: "#fff5de",
+          skySun: "#ffefc5",
           skySunDir: [0.32, 0.34, -0.88],
           cloudCol: "#ffffff",
           cloudShade: "#cfe7fc",
@@ -9714,9 +9738,9 @@
           fog: "#9e526b",
           hemiSky: "#ffaf87",
           hemiGround: "#3b234d",
-          hemiInt: 0.42,
+          hemiInt: 0.57,
           sunColor: "#ff9e64",
-          sunInt: 0.52,
+          sunInt: 0.73,
           rimInt: 0.16,
           shallow: "#e59682",
           deep: "#4d568a",
@@ -9725,9 +9749,9 @@
           starOpacity: 0.45,
           rainbow: false,
           winColor: "#fde047",
-          skyTop: "#2d255b",
-          skyMid: "#8e4571",
-          skyHorizon: "#ff9d76",
+          skyTop: "#392778",
+          skyMid: "#d56a86",
+          skyHorizon: "#ffc07d",
           skySun: "#ffc285",
           skySunDir: [0.42, 0.14, -0.89],
           cloudCol: "#ffd4b8",
@@ -9740,19 +9764,19 @@
         night: {
           bg: "#050d1e",
           fog: "#0b1e3d",
-          hemiSky: "#335c8a",
-          hemiGround: "#081326",
-          hemiInt: 0.26,
+          hemiSky: "#749adf",
+          hemiGround: "#322950",
+          hemiInt: 0.48,
           sunColor: "#8fa8ff",
-          sunInt: 0.26,
-          rimInt: 0.1,
+          sunInt: 0.46,
+          rimInt: 0.24,
           shallow: "#1d4b75",
           deep: "#091c38",
           lagoon: "#164e63",
           foam: "#7ecbff",
           starOpacity: 0.96,
           rainbow: false,
-          winColor: "#fef08a",
+          winColor: "#ffda81",
           skyTop: "#040a1a",
           skyMid: "#0b1f42",
           skyHorizon: "#163661",
@@ -9811,6 +9835,8 @@
         this.oceanUniforms.uFoamColor.value.set(p.foam);
         this.oceanUniforms.uFogColor.value.set(p.fog);
       }
+      this.visuals.atmosphere(p, mode);
+      this.details.atmosphere(mode);
       const glbEmissive = this._getAtmoEmissiveIntensity(mode);
       const archEmissive = this._getArchEmissiveIntensity(mode);
       this.stylizedMaterials.forEach((m) => {
@@ -10008,7 +10034,7 @@
     _getFollowPose(x, y, z, width, height) {
       const THREE = window.THREE;
       const aspect = (width || 1200) / Math.max(height || 800, 1);
-      const camLift = aspect < 0.85 ? 2.52 : 2.38;
+      const camLift = aspect < 0.85 ? 3.26 : 3.08;
       const camBack = aspect < 0.85 ? 7.2 : 6.2;
       return {
         camPos: new THREE.Vector3(x, y + camLift, z + camBack),
@@ -10132,12 +10158,11 @@
       const THREE = window.THREE;
       const { width, height } = this._getViewportSize();
       const isMobile = width < height * 0.85;
+      // 由帳篷西側看向觀賽平台，讓南山豹和跑道都在視野裡。
       this.cameraTargetPos = new THREE.Vector3(
-        49.4,
-        isMobile ? 12.2 : 10.6,
-        isMobile ? 18.2 : 15.6
+        isMobile ? 40.8 : 42.0, isMobile ? 13.1 : 11.6, isMobile ? 16.2 : 15.0
       );
-      this.controlsTargetPos = new THREE.Vector3(49.9, 2.4, 0.8);
+      this.controlsTargetPos = new THREE.Vector3(ps.x, ps.y + 2.02, ps.z);
       this.isTweening = true;
     }
 
@@ -10519,14 +10544,15 @@
       const leadX = Math.min(58.4, Math.max(...this.arcadeRace.runners.map((r) => r.x)));
       const { width, height } = this._getViewportSize();
       const isMobile = width < height * 0.85;
-      const desiredTarget = new THREE.Vector3(Math.min(58.2, leadX + 1.5), 3.35, -1.05);
+      const desiredTarget = new THREE.Vector3(Math.min(58.2, leadX + (isMobile ? 0.25 : 1.0)), 3.35, -1.05);
       const desiredCam = new THREE.Vector3(
-        leadX - (isMobile ? 4.4 : 3.4),
-        isMobile ? 9.8 : 7.8,
-        isMobile ? 11.4 : 8.8
+        leadX - (isMobile ? 2.8 : 3.1),
+        isMobile ? 11.0 : 8.9,
+        isMobile ? 5.9 : 6.1
       );
-      this.controls.target.lerp(desiredTarget, 0.14);
-      this.camera.position.lerp(desiredCam, 0.12);
+      const smoothing = 1 - Math.exp(-dt * 8.5);
+      this.controls.target.lerp(desiredTarget, smoothing);
+      this.camera.position.lerp(desiredCam, smoothing);
     }
 
     playArcadeCelebration(isBigWin = false) {
@@ -10606,7 +10632,7 @@
           return;
         }
         if (hit && hit.isArcade && this.callbacks.onOpenArcade) {
-          this.callbacks.onOpenArcade();
+          this.callbacks.onOpenArcade(hit.arcadeTab || null);
           return;
         }
         if (hit && hit.isCat && this.callbacks.onPetCat) {
@@ -10807,21 +10833,6 @@
         for (let gi = 0; gi < this.grassUniformList.length; gi++) {
           this.grassUniformList[gi].uTime.value = this.clockTime;
         }
-        this._oceanFrame = (this._oceanFrame || 0) + 1;
-        if (this.oceanGeo && this._oceanFrame % 3 === 0) {
-          const pos = this.oceanGeo.attributes.position;
-          for (let i = 0; i < pos.count; i++) {
-            const x = pos.getX(i);
-            const z = pos.getZ(i);
-            const wave =
-              Math.sin(x * 0.14 + this.clockTime * 1.4) * 0.22 +
-              Math.cos(z * 0.16 + this.clockTime * 1.1) * 0.18;
-            pos.setY(i, this.oceanBaseY[i] + wave);
-          }
-          pos.needsUpdate = true;
-          this.oceanGeo.computeVertexNormals();
-        }
-
         if (this.starField) {
           this.starField.rotation.y += 0.0003;
         }
@@ -11054,6 +11065,9 @@
             this.arcadeCosmetics.crown.position.y = 1.82 + Math.sin(this.clockTime * 3.6) * 0.025;
           }
         }
+        if (this.arcadeRouletteDisc) {
+          this.arcadeRouletteDisc.rotation.z -= dt * 0.85;
+        }
         this._updateArcadeRace(dt);
 
         if (this.intelGuideBeam && this.intelGuideBeam.visible) {
@@ -11168,6 +11182,8 @@
             }
           }
         }
+        this.visuals.frame();
+        this.details.update(this.clockTime, dt);
         this._renderScene();
       } else if (this.fallbackCtx) {
         this._updatePanther(dt);
@@ -11498,6 +11514,9 @@
         const spinAdd = ps.spinTimer > 0 ? (1 - ps.spinTimer / 0.48) * Math.PI * 2 : 0;
         const hasRealMultiAnims = this.panther.glbActions && !this.panther.glbActions.single;
         const danceSpin = !hasRealMultiAnims && ps.action.type === "dance" ? Math.sin(this.clockTime * 8) * 0.55 : 0;
+        const resting = !moved && ps.onGround && !actMode && !ps.action.type;
+        const breath = resting ? (hasRealMultiAnims ? 0.005 : 0.012) * Math.sin(this.clockTime * 2.75) : 0;
+        this.panther.customGlbGroup.scale.y = 1 + breath;
         this.panther.customGlbGroup.rotation.y = ps.faceAngle + spinAdd + danceSpin;
         this.panther.customGlbGroup.rotation.z = hasRealMultiAnims
           ? 0
@@ -11578,7 +11597,7 @@
             this.scene.add(wRing);
             this.wakeRings.push({ mesh: wRing, mat: wMat, life: 0.85 });
           } else if (sprinting) {
-            this._spawnPantherFX(2, ["#7dd3fc", "#fef08a", "#ffffff"], 0.18);
+            this.details.dust(ps);
           }
         }
       }
@@ -11651,14 +11670,14 @@
       const heightAboveGround = Math.max(0, ps.y - surf.groundY);
       const shadowScale = Math.max(0.42, 1 - heightAboveGround * 0.14);
       this.panther.shadowMesh.position.set(ps.x, surf.groundY + 0.05, ps.z);
-      this.panther.shadowMesh.scale.setScalar(shadowScale);
+      this.panther.shadowMesh.scale.setScalar(shadowScale * 1.32);
       this.panther.shadowMat.opacity = Math.max(0.14, 0.42 - heightAboveGround * 0.06);
 
       if (moved && this.isTweening && this.cameraMode !== "arcadeRace") this.isTweening = false;
       if (this.cameraMode !== "arcadeRace" && (moved || this.cameraMode === "follow") && this.controls && !this.isTweening) {
         const oldT = this.controls.target.clone();
         const desiredT = new THREE.Vector3(ps.x, ps.y + 2.02, ps.z);
-        this.controls.target.lerp(desiredT, moved ? 0.30 : 0.14);
+        this.controls.target.lerp(desiredT, 1 - Math.exp(-dt * (moved ? 18 : 9)));
         const deltaT = this.controls.target.clone().sub(oldT);
         this.camera.position.add(deltaT);
 
@@ -11675,7 +11694,7 @@
           const tgt = this.controls.target;
           const cam = this.camera.position;
           const vp = this._getViewportSize();
-          const targetDist = vp.width < vp.height * 0.85 ? this.chaseDist * 1.15 : this.chaseDist;
+          const targetDist = this.chaseDist * (vp.width < vp.height * 0.85 ? 1.15 : 1) * (sprinting ? 1.095 : 1);
           const dx = cam.x - tgt.x;
           const dz = cam.z - tgt.z;
           let r = Math.hypot(dx, dz) || 1;
@@ -11686,7 +11705,7 @@
           if (!movingTowardCam) {
             ang += diff * Math.min(1, dt * 2.6);
           }
-          r += (targetDist - r) * Math.min(1, dt * 2.2);
+          r += (targetDist - r) * (1 - Math.exp(-dt * 3.4));
           const h = cam.y - tgt.y;
           const hNew = h + (this.chaseHeight - h) * Math.min(1, dt * 3.4);
           cam.set(tgt.x + Math.sin(ang) * r, tgt.y + hNew, tgt.z + Math.cos(ang) * r);
@@ -11718,10 +11737,8 @@
       if (this.isWebGL && this.camera && this.renderer) {
         this.camera.aspect = width / height;
         this.camera.updateProjectionMatrix();
+        this.visuals.resize();
         this.renderer.setSize(width, height);
-        if (this.outlineEffect) {
-          this.outlineEffect.setSize(width, height);
-        }
       } else if (this.fallbackCanvas) {
         this.fallbackCanvas.width = width;
         this.fallbackCanvas.height = height;

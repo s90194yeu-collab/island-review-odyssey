@@ -67,6 +67,36 @@
   let arcadeLastRaceResult = null;
   let arcadeDoubleUpState = null;
   let arcadeRaceActive = null;
+  let arcadeRouletteState = {
+    spinning: false,
+    betType: "red",
+    straightNum: 1,
+    betAmount: 3,
+    rotationDeg: 0,
+    pendingOutcome: null,
+    lastResult: null,
+    timers: []
+  };
+  let arcadeBjState = {
+    phase: "idle",
+    bet: 3,
+    doubled: false,
+    deck: [],
+    playerHand: [],
+    dealerHand: [],
+    result: null
+  };
+  let arcadeMemoryState = {
+    phase: "idle",
+    mode: "study",
+    cards: [],
+    flippedIndices: [],
+    locked: false,
+    moves: 0,
+    matchedPairs: 0,
+    result: null,
+    timers: []
+  };
 
   const BGM_TRACKS = {
     island_day: { id: "island_day", label: "晴空海島", src: "assets/audio/bgm_island_day.m4a?v=10" },
@@ -2976,30 +3006,76 @@
     }
   }
 
-  function pickDoubleUpQuestion() {
+  function clearArcadeRouletteTimers() {
+    (arcadeRouletteState.timers || []).forEach((id) => clearTimeout(id));
+    arcadeRouletteState.timers = [];
+  }
+
+  function clearArcadeMemoryTimers(interrupt = false) {
+    (arcadeMemoryState.timers || []).forEach((id) => clearTimeout(id));
+    arcadeMemoryState.timers = [];
+    if (interrupt) {
+      if (arcadeMemoryState.phase === "preview") {
+        arcadeMemoryState.cards.forEach((c) => {
+          if (!c.matched) c.flipped = false;
+        });
+        arcadeMemoryState.phase = "playing";
+        arcadeMemoryState.locked = false;
+      } else if (arcadeMemoryState.phase === "playing" && arcadeMemoryState.locked && arcadeMemoryState.flippedIndices.length === 2) {
+        arcadeMemoryState.flippedIndices.forEach((idx) => {
+          const card = arcadeMemoryState.cards[idx];
+          if (card && !card.matched) card.flipped = false;
+        });
+        arcadeMemoryState.flippedIndices = [];
+        arcadeMemoryState.locked = false;
+      }
+    }
+  }
+
+  function isArcadeRoundLocked() {
+    return Boolean(
+      (arcadeDoubleUpState && arcadeDoubleUpState.stage === "active") ||
+      arcadeSlotState.spinning ||
+      arcadeRouletteState.spinning ||
+      arcadeBjState.phase === "playing" ||
+      arcadeMemoryState.phase === "preview" ||
+      (arcadeMemoryState.phase === "playing" && arcadeMemoryState.locked)
+    );
+  }
+
+  function pickDoubleUpQuestion(excludeKeys = []) {
+    const excludeSet = new Set(excludeKeys || []);
     const bank = (state.wrongBank || [])
       .map((entry) => {
+        const key = `${entry.nodeId}:${entry.qIdx}`;
+        if (excludeSet.has(key)) return null;
         const found = findNode(entry.nodeId);
         if (!found || !found.node.quiz || !found.node.quiz[entry.qIdx]) return null;
-        return { nodeId: entry.nodeId, qIdx: entry.qIdx, found, qObj: found.node.quiz[entry.qIdx], fromWrongBank: true };
+        return { key, nodeId: entry.nodeId, qIdx: entry.qIdx, found, qObj: found.node.quiz[entry.qIdx], fromWrongBank: true };
       })
       .filter(Boolean);
     if (bank.length > 0) {
       return bank[Math.floor(Math.random() * bank.length)];
     }
+
     const pool = [];
+    const fallbackPool = [];
     (DATA.islands || []).forEach((isl) => {
       isl.nodes.forEach((n) => {
         (n.quiz || []).forEach((qObj, qIdx) => {
-          pool.push({ nodeId: n.id, qIdx, found: { island: isl, node: n }, qObj, fromWrongBank: false });
+          const key = `${n.id}:${qIdx}`;
+          const obj = { key, nodeId: n.id, qIdx, found: { island: isl, node: n }, qObj, fromWrongBank: false };
+          fallbackPool.push(obj);
+          if (!excludeSet.has(key)) pool.push(obj);
         });
       });
     });
-    if (pool.length === 0) return null;
-    return pool[Math.floor(Math.random() * pool.length)];
+    const source = pool.length > 0 ? pool : fallbackPool;
+    if (source.length === 0) return null;
+    return source[Math.floor(Math.random() * source.length)];
   }
 
-  function prepareDoubleUpChallenge(basePayout, sourceLabel) {
+  function prepareDoubleUpChallenge(basePayout, sourceLabel, sourceTab = null) {
     clearArcadeDoubleUpTimer();
     const cfg = getArcadeCfg();
     const arc = ensureArcadeDailyState();
@@ -3007,21 +3083,30 @@
       arcadeDoubleUpState = null;
       return;
     }
-    const item = pickDoubleUpQuestion();
+    const item = pickDoubleUpQuestion([]);
     if (!item) {
       arcadeDoubleUpState = null;
       return;
     }
+    const secList = Array.isArray(cfg.doubleUpSecByStage) && cfg.doubleUpSecByStage.length > 0 ? cfg.doubleUpSecByStage : [cfg.doubleUpSec || 20, 18, 15];
+    const firstSec = secList[0] || cfg.doubleUpSec || 20;
     arcadeDoubleUpState = {
       stage: "ready",
+      step: 1,
+      maxSteps: cfg.doubleUpMaxStages || 3,
+      initialPayout: basePayout,
+      currentPot: basePayout,
       basePayout,
       sourceLabel,
+      sourceTab: sourceTab || arcadeTab,
       item,
-      timeLeft: cfg.doubleUpSec || 20,
-      maxSec: cfg.doubleUpSec || 20,
+      usedKeys: [item.key],
+      timeLeft: firstSec,
+      maxSec: firstSec,
       answeredIdx: null,
       won: false,
       extraAwarded: 0,
+      totalExtraAwarded: 0,
       penaltyPaid: 0,
       timerId: null
     };
@@ -3029,7 +3114,11 @@
 
   function openArcadeModal(defaultTab = null) {
     ensureArcadeDailyState();
-    if (defaultTab) arcadeTab = defaultTab;
+    if (defaultTab && !isArcadeRoundLocked()) {
+      arcadeTab = defaultTab;
+    } else if (arcadeDoubleUpState && arcadeDoubleUpState.stage === "active" && arcadeDoubleUpState.sourceTab) {
+      arcadeTab = arcadeDoubleUpState.sourceTab;
+    }
     if (!arcadeCard) generateArcadeRaceCard(true);
     closeScheduleModal();
     closeReportModal();
@@ -3038,6 +3127,9 @@
     closeAdminModal();
     renderArcadeContent();
     document.getElementById("arcade-modal")?.classList.add("is-open");
+    if (arcadeDoubleUpState && arcadeDoubleUpState.stage === "active" && !arcadeDoubleUpState.timerId && typeof resumeArcadeDoubleUpTimer === "function") {
+      resumeArcadeDoubleUpTimer();
+    }
   }
 
   function openArcadeModalFromNav() {
@@ -3049,6 +3141,12 @@
 
   function closeArcadeModal(stopRace = true) {
     clearArcadeDoubleUpTimer();
+    if (arcadeRouletteState.spinning && typeof settleArcadeRoulette === "function") {
+      settleArcadeRoulette(true);
+    } else {
+      clearArcadeRouletteTimers();
+    }
+    clearArcadeMemoryTimers(true);
     document.getElementById("arcade-modal")?.classList.remove("is-open");
     if (stopRace && !arcadeRaceActive && sceneManager && typeof sceneManager.stopArcadeRace3D === "function") {
       sceneManager.stopArcadeRace3D(false);
@@ -3201,7 +3299,7 @@
               if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
                 sceneManager.playArcadeCelebration(true);
               }
-              prepareDoubleUpChallenge(actualPayout, `${winner.emoji} ${winner.name} 奪冠`);
+              prepareDoubleUpChallenge(actualPayout, `${winner.emoji} ${winner.name} 奪冠`, "race");
             } else {
               arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
               playSfx("tap");
@@ -3330,7 +3428,7 @@
             if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
               sceneManager.playArcadeCelebration(bigWin);
             }
-            prepareDoubleUpChallenge(actualPayout, outcomeTitle);
+            prepareDoubleUpChallenge(actualPayout, outcomeTitle, "slot");
           } else {
             arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
             playSfx("tap");
@@ -3356,57 +3454,10 @@
     stopReel(2, 1320);
   }
 
-  function finishDoubleUp(pickedIdx, timedOut = false) {
+  function resumeArcadeDoubleUpTimer() {
+    clearArcadeDoubleUpTimer();
     const dup = arcadeDoubleUpState;
     if (!dup || dup.stage !== "active") return;
-    clearArcadeDoubleUpTimer();
-    dup.stage = "done";
-    dup.answeredIdx = pickedIdx;
-
-    const isRight = !timedOut && pickedIdx === dup.item.qObj.answer;
-    const arc = ensureArcadeDailyState();
-
-    if (isRight) {
-      dup.won = true;
-      const credited = creditArcadeWinnings(dup.basePayout);
-      dup.extraAwarded = credited.actualPayout;
-      arc.doubleUpsWon = (arc.doubleUpsWon || 0) + 1;
-      if (dup.item.fromWrongBank) {
-        clearWrongQuestion(dup.item.nodeId, dup.item.qIdx);
-      }
-      playSfx("jackpot");
-      if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
-        sceneManager.playArcadeCelebration(true);
-      }
-      showToast(`🃏 Double Up 成功！額外再賺 +${dup.extraAwarded} 🐟！`);
-    } else {
-      dup.won = false;
-      const halfBack = Math.floor(dup.basePayout / 2);
-      dup.penaltyPaid = halfBack;
-      if (halfBack > 0) {
-        state.catStats.spentFish = (state.catStats.spentFish || 0) + halfBack;
-        arc.dailyNetWin = (arc.dailyNetWin || 0) - halfBack;
-      }
-      recordWrongQuestion(dup.item.nodeId, dup.item.qIdx);
-      playSfx("tap");
-      showToast(timedOut ? "⌛ 時間到！保留一半獎金並收錄進錯題本！" : "📘 答錯收錄錯題本！已保留一半基礎獎金！");
-    }
-    saveState();
-    renderGlobalHUD();
-    renderArcadeContent();
-  }
-
-  function startArcadeDoubleUp() {
-    const dup = arcadeDoubleUpState;
-    if (!dup || dup.stage !== "ready") return;
-    clearArcadeDoubleUpTimer();
-    dup.stage = "active";
-    dup.timeLeft = dup.maxSec || 20;
-    renderArcadeContent();
-    setTimeout(() => {
-      document.querySelector("#arcade-modal-body .arcade-doubleup-card")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
-    }, 30);
-
     dup.timerId = setInterval(() => {
       if (!arcadeDoubleUpState || arcadeDoubleUpState.stage !== "active") {
         clearArcadeDoubleUpTimer();
@@ -3421,6 +3472,784 @@
         finishDoubleUp(-1, true);
       }
     }, 1000);
+  }
+
+  function finishDoubleUp(pickedIdx, timedOut = false) {
+    const dup = arcadeDoubleUpState;
+    if (!dup || dup.stage !== "active") return;
+    clearArcadeDoubleUpTimer();
+    dup.answeredIdx = pickedIdx;
+
+    const isRight = !timedOut && pickedIdx === dup.item.qObj.answer;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+
+    if (isRight) {
+      dup.won = true;
+      const credited = creditArcadeWinnings(dup.currentPot);
+      dup.extraAwarded = credited.actualPayout;
+      dup.totalExtraAwarded = (dup.totalExtraAwarded || 0) + credited.actualPayout;
+      dup.currentPot = (dup.currentPot || 0) + credited.actualPayout;
+      arc.doubleUpsWon = (arc.doubleUpsWon || 0) + 1;
+      if (dup.item.fromWrongBank) {
+        clearWrongQuestion(dup.item.nodeId, dup.item.qIdx);
+      }
+      playSfx("jackpot");
+      if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+        sceneManager.playArcadeCelebration(true);
+      }
+      const canNextStage =
+        dup.step < (dup.maxSteps || 3) &&
+        !credited.capped &&
+        (arc.dailyNetWin || 0) < (cfg.dailyNetWinCap || 40);
+      dup.stage = canNextStage ? "stage_won" : "done";
+      const multNow = Math.pow(2, dup.step);
+      showToast(
+        canNextStage
+          ? `🔥 第 ${dup.step} 關翻倍成功 (×${multNow})！獎金累積 +${dup.currentPot} 🐟！可選見好就收或再拚！`
+          : `👑 連環翻倍大滿貫 (×${multNow})！累積賺取 +${dup.currentPot} 🐟！`
+      );
+    } else {
+      dup.stage = "done";
+      dup.won = false;
+      const avail = getGlobalStats().availableFish;
+      const halfBack = Math.min(Math.floor((dup.currentPot || dup.basePayout || 0) / 2), avail);
+      dup.penaltyPaid = halfBack;
+      if (halfBack > 0) {
+        state.catStats.spentFish = (state.catStats.spentFish || 0) + halfBack;
+        arc.dailyNetWin = (arc.dailyNetWin || 0) - halfBack;
+      }
+      recordWrongQuestion(dup.item.nodeId, dup.item.qIdx);
+      playSfx("tap");
+      showToast(timedOut ? "⌛ 時間到！扣回半額獎金並收錄進錯題本！" : "📘 答錯收錄錯題本！已保留一半累積獎金！");
+    }
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+  }
+
+  function startArcadeDoubleUp() {
+    const dup = arcadeDoubleUpState;
+    if (!dup || dup.stage !== "ready") return;
+    dup.stage = "active";
+    dup.timeLeft = dup.maxSec || 20;
+    renderArcadeContent();
+    setTimeout(() => {
+      document.querySelector("#arcade-modal-body .arcade-doubleup-card")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 30);
+    resumeArcadeDoubleUpTimer();
+  }
+
+  function continueArcadeDoubleUp() {
+    const dup = arcadeDoubleUpState;
+    if (!dup || dup.stage !== "stage_won") return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    if (dup.step >= (dup.maxSteps || 3) || (arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      dup.stage = "done";
+      renderArcadeContent();
+      return;
+    }
+    const nextItem = pickDoubleUpQuestion(dup.usedKeys || []);
+    if (!nextItem) {
+      dup.stage = "done";
+      renderArcadeContent();
+      return;
+    }
+    const nextStep = dup.step + 1;
+    const secList = Array.isArray(cfg.doubleUpSecByStage) && cfg.doubleUpSecByStage.length > 0 ? cfg.doubleUpSecByStage : [20, 18, 15];
+    const nextSec = secList[Math.min(nextStep - 1, secList.length - 1)] || 15;
+    dup.step = nextStep;
+    dup.item = nextItem;
+    if (!Array.isArray(dup.usedKeys)) dup.usedKeys = [];
+    dup.usedKeys.push(nextItem.key);
+    dup.answeredIdx = null;
+    dup.won = false;
+    dup.extraAwarded = 0;
+    dup.penaltyPaid = 0;
+    dup.maxSec = nextSec;
+    dup.timeLeft = nextSec;
+    dup.stage = "active";
+    renderArcadeContent();
+    setTimeout(() => {
+      document.querySelector("#arcade-modal-body .arcade-doubleup-card")?.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    }, 30);
+    resumeArcadeDoubleUpTimer();
+  }
+
+  /* ==================== 🎯 賭場幸運輪盤（Roulette） ==================== */
+  function evalRouletteWin(slot, betType, straightNum) {
+    if (!slot) return { won: false, mult: 0, betLabel: "" };
+    if (betType === "red") return { won: slot.color === "red", mult: 2, betLabel: "🔴 紅格 (2x)" };
+    if (betType === "black") return { won: slot.color === "black", mult: 2, betLabel: "⚫ 黑格 (2x)" };
+    if (betType === "odd") return { won: slot.num > 0 && slot.num % 2 === 1, mult: 2, betLabel: "🔢 單數 (2x)" };
+    if (betType === "even") return { won: slot.num > 0 && slot.num % 2 === 0, mult: 2, betLabel: "💠 雙數 (2x)" };
+    if (betType === "low") return { won: slot.num >= 1 && slot.num <= 4, mult: 3, betLabel: "1–4 區 (3x)" };
+    if (betType === "mid") return { won: slot.num >= 5 && slot.num <= 8, mult: 3, betLabel: "5–8 區 (3x)" };
+    if (betType === "high") return { won: slot.num >= 9 && slot.num <= 12, mult: 3, betLabel: "9–12 區 (3x)" };
+    if (betType === "gold0") return { won: slot.num === 0, mult: 10, betLabel: "👑 幸運 0 (10x)" };
+    if (betType === "straight") {
+      const target = Number(straightNum) || 1;
+      return { won: slot.num === target, mult: 8, betLabel: `🎯 單號 ${target} (8x)` };
+    }
+    return { won: false, mult: 0, betLabel: "" };
+  }
+
+  function renderRouletteWheelSvg(wheel, deg) {
+    const n = wheel.length || 13;
+    const slice = 360 / n;
+    const cx = 130;
+    const cy = 130;
+    const r = 114;
+    const toXY = (angleDeg, radius) => {
+      const rad = ((angleDeg - 90) * Math.PI) / 180;
+      return [cx + radius * Math.cos(rad), cy + radius * Math.sin(rad)];
+    };
+
+    const slicesHtml = wheel
+      .map((slot, i) => {
+        const mid = i * slice;
+        const a0 = mid - slice / 2;
+        const a1 = mid + slice / 2;
+        const [x0, y0] = toXY(a0, r);
+        const [x1, y1] = toXY(a1, r);
+        const fill = slot.color === "gold" ? "#f59e0b" : slot.color === "red" ? "#dc2626" : "#1e293b";
+        const textFill = slot.color === "gold" ? "#451a03" : "#ffffff";
+        const [tx, ty] = toXY(mid, r * 0.75);
+        const txt = slot.num === 0 ? "0👑" : String(slot.num);
+        return `
+          <path d="M ${cx} ${cy} L ${x0.toFixed(2)} ${y0.toFixed(2)} A ${r} ${r} 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)} Z"
+                fill="${fill}" stroke="#fbbf24" stroke-width="1.5" />
+          <text x="${tx.toFixed(2)}" y="${ty.toFixed(2)}" fill="${textFill}" font-size="${slot.num === 0 ? "11" : "13"}" font-weight="900"
+                text-anchor="middle" dominant-baseline="central" transform="rotate(${mid.toFixed(2)} ${tx.toFixed(2)} ${ty.toFixed(2)})">${txt}</text>
+        `;
+      })
+      .join("");
+
+    return `
+      <div class="arcade-roulette-stage">
+        <div class="arcade-roulette-pointer">▼</div>
+        <svg id="arcade-roulette-svg" class="arcade-roulette-svg" viewBox="0 0 260 260"
+             style="transform: rotate(${deg.toFixed(2)}deg);">
+          <circle cx="${cx}" cy="${cy}" r="${r + 7}" fill="#78350f" stroke="#facc15" stroke-width="4" />
+          ${slicesHtml}
+          <circle cx="${cx}" cy="${cy}" r="24" fill="#fef08a" stroke="#b45309" stroke-width="3" />
+          <text x="${cx}" y="${cy}" fill="#78350f" font-size="14" font-weight="900" text-anchor="middle" dominant-baseline="central">🐾</text>
+        </svg>
+      </div>
+    `;
+  }
+
+  function settleArcadeRoulette(quiet = false) {
+    clearArcadeRouletteTimers();
+    const out = arcadeRouletteState.pendingOutcome;
+    arcadeRouletteState.pendingOutcome = null;
+    arcadeRouletteState.spinning = false;
+    if (!out) {
+      if (!quiet) renderArcadeContent();
+      return;
+    }
+
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const pityTarget = cfg.luckyPityTarget || 5;
+    let actualPayout = 0;
+    let capped = false;
+    if (out.won) {
+      const credited = creditArcadeWinnings(out.rawPayout);
+      actualPayout = credited.actualPayout;
+      capped = credited.capped;
+      arc.luckyStars = 0;
+      arc.totalWins = (arc.totalWins || 0) + 1;
+      if (!quiet) {
+        const bigWin = out.mult >= 8 || actualPayout >= 12;
+        playSfx(bigWin ? "jackpot" : "catch");
+        if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+          sceneManager.playArcadeCelebration(bigWin);
+        }
+      }
+      prepareDoubleUpChallenge(
+        actualPayout,
+        `🎯 轉盤命中 ${out.winSlot.color === "gold" ? "👑 0" : (out.winSlot.color === "red" ? "🔴" : "⚫") + " " + out.winSlot.num}`,
+        "roulette"
+      );
+    } else {
+      arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
+      if (!quiet) playSfx("tap");
+    }
+
+    arcadeRouletteState.lastResult = {
+      won: out.won,
+      winSlot: out.winSlot,
+      betLabel: out.betLabel,
+      betAmount: out.betAmount,
+      mult: out.mult,
+      payout: actualPayout,
+      capped
+    };
+    saveState();
+    renderGlobalHUD();
+    if (!quiet) renderArcadeContent();
+  }
+
+  function spinArcadeRoulette() {
+    if (arcadeRouletteState.spinning) return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const stats = getGlobalStats();
+    const wheel = cfg.rouletteWheel || [];
+    const bet = arcadeRouletteState.betAmount || 3;
+    if (wheel.length === 0) return;
+
+    if ((arc.tickets || 0) < 1) {
+      showToast("🎟️ 遊樂券不足！勾選考點、過測驗或完成番茄鐘就能賺取！");
+      return;
+    }
+    if ((arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      showToast("🛡️ 今日淨贏已達 +40 🐟 防沉迷上限，歡迎明天再來或兌換獎勵！");
+      return;
+    }
+    if (stats.availableFish < bet) {
+      showToast(`🐟 小魚乾不足 ${bet} 條！`);
+      return;
+    }
+
+    arc.tickets -= 1;
+    state.catStats.spentFish = (state.catStats.spentFish || 0) + bet;
+    arc.dailyNetWin = (arc.dailyNetWin || 0) - bet;
+    clearArcadeDoubleUpTimer();
+    arcadeDoubleUpState = null;
+    arcadeRouletteState.lastResult = null;
+    arcadeRouletteState.spinning = true;
+    saveState();
+    renderGlobalHUD();
+
+    const pityTarget = cfg.luckyPityTarget || 5;
+    const isPityGold = (arc.luckyStars || 0) >= pityTarget;
+    let winIdx = Math.floor(Math.random() * wheel.length);
+    if (isPityGold) {
+      const candidates = wheel
+        .map((s, idx) => (evalRouletteWin(s, arcadeRouletteState.betType, arcadeRouletteState.straightNum).won ? idx : -1))
+        .filter((i) => i >= 0);
+      if (candidates.length > 0) {
+        winIdx = candidates[Math.floor(Math.random() * candidates.length)];
+      }
+    }
+    const winSlot = wheel[winIdx];
+    const check = evalRouletteWin(winSlot, arcadeRouletteState.betType, arcadeRouletteState.straightNum);
+    const rawPayout = check.won ? bet * check.mult : 0;
+
+    const sliceDeg = 360 / wheel.length;
+    const oldDeg = arcadeRouletteState.rotationDeg || 0;
+    const currentMod = ((oldDeg % 360) + 360) % 360;
+    const jitter = (Math.random() - 0.5) * sliceDeg * 0.54;
+    const centerTargetMod = (360 - ((winIdx * sliceDeg) % 360) + jitter + 360) % 360;
+    const deltaMod = (centerTargetMod - currentMod + 360) % 360;
+    const targetDeg = oldDeg + 360 * 5 + deltaMod;
+
+    arcadeRouletteState.renderDeg = oldDeg;
+    arcadeRouletteState.rotationDeg = targetDeg;
+    arcadeRouletteState.pendingOutcome = {
+      winIdx,
+      winSlot,
+      won: check.won,
+      mult: check.mult,
+      betLabel: check.betLabel,
+      rawPayout,
+      betAmount: bet
+    };
+
+    renderArcadeContent();
+    playSfx("slot");
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const svg = document.getElementById("arcade-roulette-svg");
+        if (svg) {
+          svg.style.transition = "transform 2.8s cubic-bezier(0.12, 0.85, 0.22, 1)";
+          svg.style.transform = `rotate(${targetDeg.toFixed(2)}deg)`;
+        }
+      });
+    });
+
+    const t1 = setTimeout(() => playSfx("slot"), 700);
+    const t2 = setTimeout(() => playSfx("slot"), 1500);
+    const t3 = setTimeout(() => settleArcadeRoulette(false), 2880);
+    arcadeRouletteState.timers = [t1, t2, t3];
+  }
+
+  /* ==================== 🃏 喵喵 21 點（Blackjack） ==================== */
+  function createShuffledDeck() {
+    const suits = ["♠", "♥", "♦", "♣"];
+    const ranks = ["A", "2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K"];
+    const deck = [];
+    suits.forEach((suit) => {
+      ranks.forEach((rank) => {
+        deck.push({ suit, rank, isRed: suit === "♥" || suit === "♦" });
+      });
+    });
+    for (let i = deck.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      const tmp = deck[i];
+      deck[i] = deck[j];
+      deck[j] = tmp;
+    }
+    return deck;
+  }
+
+  function evalBlackjackHand(cards) {
+    let total = 0;
+    let aces = 0;
+    (cards || []).forEach((c) => {
+      if (c.rank === "A") {
+        aces += 1;
+        total += 11;
+      } else if (c.rank === "J" || c.rank === "Q" || c.rank === "K") {
+        total += 10;
+      } else {
+        total += Number(c.rank) || 0;
+      }
+    });
+    let softAces = aces;
+    while (total > 21 && softAces > 0) {
+      total -= 10;
+      softAces -= 1;
+    }
+    const isNaturalBj = (cards || []).length === 2 && total === 21;
+    return { total, isSoft: softAces > 0, isNaturalBj, isBust: total > 21 };
+  }
+
+  function renderPlayingCardHtml(card, hidden = false) {
+    if (hidden) {
+      return `<div class="arcade-card-face is-back">🐾</div>`;
+    }
+    return `
+      <div class="arcade-card-face ${card.isRed ? "is-red" : ""}">
+        <span class="arcade-card-corner">${escapeHtml(card.rank)}${card.suit}</span>
+        <span class="arcade-card-center">${card.suit}</span>
+      </div>
+    `;
+  }
+
+  function resolveBlackjackOutcome(outcomeType) {
+    const bj = arcadeBjState;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const pityTarget = cfg.luckyPityTarget || 5;
+    const stake = bj.bet * (bj.doubled ? 2 : 1);
+    bj.phase = "done";
+
+    let rawPayout = 0;
+    let title = "";
+    let isWin = false;
+    let isPush = false;
+    if (outcomeType === "bj") {
+      rawPayout = Math.max(stake + 1, Math.round(stake * 2.5));
+      title = "👑 天胡 Blackjack！(2.5x)";
+      isWin = true;
+    } else if (outcomeType === "charlie") {
+      rawPayout = stake * 3;
+      title = "🐉 五小龍達成！(3x)";
+      isWin = true;
+    } else if (outcomeType === "win") {
+      rawPayout = stake * 2;
+      title = "🎉 擊敗館長莊家！(2x)";
+      isWin = true;
+    } else if (outcomeType === "push") {
+      isPush = true;
+      title = "🤝 平手退還本金！";
+    } else if (outcomeType === "bust") {
+      title = "💥 爆牌了（超過 21 點）！";
+    } else {
+      title = "😿 館長點數較高，差一點點！";
+    }
+
+    let actualPayout = 0;
+    let capped = false;
+    if (isWin) {
+      const credited = creditArcadeWinnings(rawPayout);
+      actualPayout = credited.actualPayout;
+      capped = credited.capped;
+      arc.luckyStars = 0;
+      arc.totalWins = (arc.totalWins || 0) + 1;
+      playSfx(outcomeType === "bj" || outcomeType === "charlie" ? "jackpot" : "catch");
+      if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+        sceneManager.playArcadeCelebration(outcomeType === "bj" || outcomeType === "charlie");
+      }
+      prepareDoubleUpChallenge(actualPayout, title, "blackjack");
+    } else if (isPush) {
+      state.catStats.spentFish = Math.max(0, (state.catStats.spentFish || 0) - stake);
+      arc.dailyNetWin = (arc.dailyNetWin || 0) + stake;
+      actualPayout = stake;
+      playSfx("splash");
+    } else {
+      arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
+      playSfx("tap");
+    }
+
+    bj.result = {
+      isWin,
+      isPush,
+      stake,
+      payout: actualPayout,
+      capped,
+      title
+    };
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+  }
+
+  function startBlackjackRound() {
+    if (arcadeBjState.phase === "playing") return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const stats = getGlobalStats();
+    const bet = arcadeBjState.bet || 3;
+
+    if ((arc.tickets || 0) < 1) {
+      showToast("🎟️ 遊樂券不足！勾選考點、過測驗或完成番茄鐘就能賺取！");
+      return;
+    }
+    if ((arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      showToast("🛡️ 今日淨贏已達 +40 🐟 防沉迷上限，歡迎明天再來或兌換獎勵！");
+      return;
+    }
+    if (stats.availableFish < bet) {
+      showToast(`🐟 小魚乾不足 ${bet} 條！`);
+      return;
+    }
+
+    arc.tickets -= 1;
+    state.catStats.spentFish = (state.catStats.spentFish || 0) + bet;
+    arc.dailyNetWin = (arc.dailyNetWin || 0) - bet;
+    clearArcadeDoubleUpTimer();
+    arcadeDoubleUpState = null;
+
+    const deck = createShuffledDeck();
+    const pityTarget = cfg.luckyPityTarget || 5;
+    const isPityGold = (arc.luckyStars || 0) >= pityTarget;
+    let playerHand;
+    let dealerHand;
+
+    if (isPityGold) {
+      const aIdx = deck.findIndex((c) => c.rank === "A");
+      const aCard = aIdx >= 0 ? deck.splice(aIdx, 1)[0] : deck.pop();
+      const tIdx = deck.findIndex((c) => ["10", "J", "Q", "K"].includes(c.rank));
+      const tCard = tIdx >= 0 ? deck.splice(tIdx, 1)[0] : deck.pop();
+      playerHand = [aCard, tCard];
+      const lowIdx = deck.findIndex((c) => ["4", "5", "6", "7", "8"].includes(c.rank));
+      const d1 = lowIdx >= 0 ? deck.splice(lowIdx, 1)[0] : deck.pop();
+      const d2 = deck.pop();
+      dealerHand = [d1, d2];
+    } else {
+      playerHand = [deck.pop(), deck.pop()];
+      dealerHand = [deck.pop(), deck.pop()];
+    }
+
+    arcadeBjState = {
+      phase: "playing",
+      bet,
+      doubled: false,
+      deck,
+      playerHand,
+      dealerHand,
+      result: null
+    };
+    playSfx("tap");
+
+    const pEval = evalBlackjackHand(playerHand);
+    const dEval = evalBlackjackHand(dealerHand);
+    if (pEval.isNaturalBj) {
+      resolveBlackjackOutcome(dEval.isNaturalBj ? "push" : "bj");
+      return;
+    }
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+  }
+
+  function hitBlackjack() {
+    const bj = arcadeBjState;
+    if (bj.phase !== "playing" || bj.deck.length === 0) return;
+    bj.playerHand.push(bj.deck.pop());
+    playSfx("tap");
+    const pEval = evalBlackjackHand(bj.playerHand);
+    if (pEval.isBust) {
+      resolveBlackjackOutcome("bust");
+      return;
+    }
+    if (bj.playerHand.length >= 5) {
+      resolveBlackjackOutcome("charlie");
+      return;
+    }
+    if (pEval.total === 21) {
+      standBlackjack();
+      return;
+    }
+    renderArcadeContent();
+  }
+
+  function standBlackjack() {
+    const bj = arcadeBjState;
+    if (bj.phase !== "playing") return;
+    while (evalBlackjackHand(bj.dealerHand).total < 17 && bj.deck.length > 0) {
+      bj.dealerHand.push(bj.deck.pop());
+    }
+    const pEval = evalBlackjackHand(bj.playerHand);
+    const dEval = evalBlackjackHand(bj.dealerHand);
+    if (dEval.isBust || pEval.total > dEval.total) {
+      resolveBlackjackOutcome("win");
+    } else if (pEval.total === dEval.total) {
+      resolveBlackjackOutcome("push");
+    } else {
+      resolveBlackjackOutcome("lose");
+    }
+  }
+
+  function doubleBlackjack() {
+    const bj = arcadeBjState;
+    if (bj.phase !== "playing" || bj.playerHand.length !== 2 || bj.doubled) return;
+    const stats = getGlobalStats();
+    if (stats.availableFish < bj.bet) {
+      showToast(`🐟 加倍下注需再補 ${bj.bet} 條小魚乾！`);
+      return;
+    }
+    const arc = ensureArcadeDailyState();
+    state.catStats.spentFish = (state.catStats.spentFish || 0) + bj.bet;
+    arc.dailyNetWin = (arc.dailyNetWin || 0) - bj.bet;
+    bj.doubled = true;
+    bj.playerHand.push(bj.deck.pop());
+    playSfx("slot");
+    const pEval = evalBlackjackHand(bj.playerHand);
+    if (pEval.isBust) {
+      resolveBlackjackOutcome("bust");
+      return;
+    }
+    standBlackjack();
+  }
+
+  /* ==================== 🧠 考點記憶牌卡（Memory Flip） ==================== */
+  function startMemoryGame() {
+    if (arcadeMemoryState.phase === "preview" || arcadeMemoryState.phase === "playing") return;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const stats = getGlobalStats();
+    const cost = cfg.memoryCost || 2;
+
+    if ((arc.tickets || 0) < 1) {
+      showToast("🎟️ 遊樂券不足！勾選考點、過測驗或完成番茄鐘就能賺取！");
+      return;
+    }
+    if ((arc.dailyNetWin || 0) >= (cfg.dailyNetWinCap || 40)) {
+      showToast("🛡️ 今日淨贏已達 +40 🐟 防沉迷上限，歡迎明天再來或兌換獎勵！");
+      return;
+    }
+    if (stats.availableFish < cost) {
+      showToast(`🐟 每局記憶牌卡需 ${cost} 條小魚乾！`);
+      return;
+    }
+
+    clearArcadeMemoryTimers(false);
+    clearArcadeDoubleUpTimer();
+    arcadeDoubleUpState = null;
+
+    arc.tickets -= 1;
+    state.catStats.spentFish = (state.catStats.spentFish || 0) + cost;
+    arc.dailyNetWin = (arc.dailyNetWin || 0) - cost;
+
+    const mode = arcadeMemoryState.mode === "icons" ? "icons" : "study";
+    const pool = (mode === "icons" ? cfg.memoryIconPairs : cfg.memoryStudyPairs) || [];
+    const shuffledPool = [...pool];
+    for (let i = shuffledPool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [shuffledPool[i], shuffledPool[j]] = [shuffledPool[j], shuffledPool[i]];
+    }
+    const chosen = shuffledPool.slice(0, 6);
+    const deckCards = [];
+    chosen.forEach((pair) => {
+      if (mode === "icons") {
+        deckCards.push({
+          pairId: pair.id,
+          side: "A",
+          subject: pair.sub,
+          color: "#e11d48",
+          icon: pair.icon,
+          mainText: pair.label,
+          flipped: true,
+          matched: false
+        });
+        deckCards.push({
+          pairId: pair.id,
+          side: "B",
+          subject: pair.sub,
+          color: "#e11d48",
+          icon: pair.icon,
+          mainText: pair.label,
+          flipped: true,
+          matched: false
+        });
+      } else {
+        deckCards.push({
+          pairId: pair.id,
+          side: "概念",
+          subject: pair.subject,
+          color: pair.color || "#3b82f6",
+          icon: "",
+          mainText: pair.a,
+          flipped: true,
+          matched: false
+        });
+        deckCards.push({
+          pairId: pair.id,
+          side: "重點",
+          subject: pair.subject,
+          color: pair.color || "#3b82f6",
+          icon: "",
+          mainText: pair.b,
+          flipped: true,
+          matched: false
+        });
+      }
+    });
+    for (let i = deckCards.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [deckCards[i], deckCards[j]] = [deckCards[j], deckCards[i]];
+    }
+
+    arcadeMemoryState = {
+      phase: "preview",
+      mode,
+      cards: deckCards,
+      flippedIndices: [],
+      locked: true,
+      moves: 0,
+      matchedPairs: 0,
+      result: null,
+      timers: []
+    };
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+    playSfx("splash");
+
+    const tid = setTimeout(() => {
+      if (arcadeMemoryState.phase !== "preview") return;
+      arcadeMemoryState.cards.forEach((c) => {
+        if (!c.matched) c.flipped = false;
+      });
+      arcadeMemoryState.phase = "playing";
+      arcadeMemoryState.locked = false;
+      renderArcadeContent();
+    }, 1800);
+    arcadeMemoryState.timers = [tid];
+  }
+
+  function finishMemoryGame() {
+    clearArcadeMemoryTimers(false);
+    const mem = arcadeMemoryState;
+    const cfg = getArcadeCfg();
+    const arc = ensureArcadeDailyState();
+    const pityTarget = cfg.luckyPityTarget || 5;
+    const isPityGold = (arc.luckyStars || 0) >= pityTarget;
+
+    mem.phase = "done";
+    mem.locked = false;
+
+    let grade = "C";
+    let rawPayout = 1;
+    let label = "🌱 完賽鼓勵獎";
+    if (mem.moves <= 9) {
+      grade = "S";
+      rawPayout = 8;
+      label = "👑 S 級閃電記憶！";
+    } else if (mem.moves <= 13) {
+      grade = "A";
+      rawPayout = 5;
+      label = "🌟 A 級學霸配對！";
+    } else if (mem.moves <= 17) {
+      grade = "B";
+      rawPayout = 3;
+      label = "👍 B 級穩健過關！";
+    }
+
+    if (isPityGold) {
+      rawPayout += 2;
+      arc.luckyStars = 0;
+      label += "（⭐ 保底 +2 🐟！）";
+    } else if (grade === "C") {
+      arc.luckyStars = Math.min(pityTarget, (arc.luckyStars || 0) + 1);
+    } else {
+      arc.luckyStars = 0;
+      arc.totalWins = (arc.totalWins || 0) + 1;
+    }
+
+    const credited = creditArcadeWinnings(rawPayout);
+    const actualPayout = credited.actualPayout;
+    playSfx(grade === "S" ? "jackpot" : "catch");
+    if (grade === "S" || grade === "A") {
+      if (sceneManager && typeof sceneManager.playArcadeCelebration === "function") {
+        sceneManager.playArcadeCelebration(grade === "S");
+      }
+      if (actualPayout >= 2) {
+        prepareDoubleUpChallenge(actualPayout, `${label} (${mem.moves} 步)`, "memory");
+      }
+    }
+
+    mem.result = {
+      grade,
+      moves: mem.moves,
+      label,
+      payout: actualPayout,
+      capped: credited.capped
+    };
+    saveState();
+    renderGlobalHUD();
+    renderArcadeContent();
+  }
+
+  function flipMemoryCard(idx) {
+    const mem = arcadeMemoryState;
+    if (mem.phase !== "playing" || mem.locked) return;
+    const card = mem.cards[idx];
+    if (!card || card.flipped || card.matched) return;
+
+    card.flipped = true;
+    mem.flippedIndices.push(idx);
+    playSfx("tap");
+
+    if (mem.flippedIndices.length < 2) {
+      renderArcadeContent();
+      return;
+    }
+
+    mem.moves += 1;
+    const [i0, i1] = mem.flippedIndices;
+    const c0 = mem.cards[i0];
+    const c1 = mem.cards[i1];
+
+    if (c0 && c1 && c0.pairId === c1.pairId) {
+      c0.matched = true;
+      c1.matched = true;
+      mem.flippedIndices = [];
+      mem.matchedPairs += 1;
+      playSfx("splash");
+      if (mem.matchedPairs >= 6) {
+        finishMemoryGame();
+      } else {
+        renderArcadeContent();
+      }
+    } else {
+      mem.locked = true;
+      renderArcadeContent();
+      const tid = setTimeout(() => {
+        if (c0 && !c0.matched) c0.flipped = false;
+        if (c1 && !c1.matched) c1.flipped = false;
+        mem.flippedIndices = [];
+        mem.locked = false;
+        renderArcadeContent();
+      }, 720);
+      mem.timers.push(tid);
+    }
   }
 
   function redeemArcadeReward(rewardId) {
@@ -3481,17 +4310,29 @@
     }
   }
 
-  function renderArcadeDoubleUpBlock() {
+  function renderArcadeDoubleUpBlock(forTab) {
     const dup = arcadeDoubleUpState;
-    if (!dup) return "";
+    if (!dup || (forTab && dup.sourceTab !== forTab)) return "";
+    const curStep = dup.step || 1;
+    const maxSteps = dup.maxSteps || 3;
+    const nextMult = Math.pow(2, curStep);
+    const chainPills = Array.from({ length: maxSteps }, (_, i) => {
+      const stepNum = i + 1;
+      const mult = Math.pow(2, stepNum);
+      const isDoneStep = stepNum < curStep || (stepNum === curStep && (dup.stage === "stage_won" || (dup.stage === "done" && dup.won)));
+      const isCur = stepNum === curStep && dup.stage === "active";
+      return `<span class="arcade-chain-badge ${isDoneStep ? "is-cleared" : isCur ? "is-current" : ""}">第 ${stepNum} 關 ×${mult}</span>`;
+    }).join("");
+
     if (dup.stage === "ready") {
       return `
         <div class="arcade-doubleup-card" style="margin-top:12px;">
+          <div class="arcade-chain-strip">${chainPills}</div>
           <div style="display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:10px;">
             <div>
-              <div style="font-size:15px;font-weight:900;color:#b45309;">🃏 DQ 錯題 Double Up 機會！</div>
+              <div style="font-size:15px;font-weight:900;color:#b45309;">🃏 DQ 連環錯題翻倍（×2 → ×4 → ×8）！</div>
               <div style="font-size:12.5px;color:#475569;margin-top:2px;">
-                限時 <strong>${dup.maxSec} 秒</strong>答對 1 題（${dup.item.fromWrongBank ? "優先自你的錯題本出題！" : "錯題本為 0 改出跨科隨機挑戰！"}），獎金 <strong>+${dup.basePayout} 🐟 直接翻倍 (×2)</strong>！答錯保留一半。
+                限時 <strong>${dup.maxSec} 秒</strong>答對 1 題（${dup.item.fromWrongBank ? "優先自你的錯題本出題！" : "錯題本為 0 改出跨科隨機挑戰！"}），目前獎金 <strong>+${dup.currentPot} 🐟 直接翻倍 (×2)</strong>！答對可再挑戰下一關或見好就收！
               </div>
             </div>
             <div style="display:flex;gap:8px;flex-wrap:wrap;">
@@ -3504,26 +4345,30 @@
     }
 
     const q = dup.item.qObj;
+    const isStageWon = dup.stage === "stage_won";
     const isDone = dup.stage === "done";
+    const showOutcome = isStageWon || isDone;
     const pct = Math.max(0, Math.min(100, (dup.timeLeft / (dup.maxSec || 20)) * 100));
     const optsHtml = (q.options || [])
       .map((optText, oIdx) => {
         let cls = "";
-        if (isDone) {
+        if (showOutcome) {
           if (oIdx === q.answer) cls = "is-correct";
           else if (dup.answeredIdx === oIdx && oIdx !== q.answer) cls = "is-wrong";
         }
-        return `<button type="button" class="quiz-opt-btn ${cls}" data-dup-opt="${oIdx}" ${isDone ? "disabled" : ""}>
+        return `<button type="button" class="quiz-opt-btn ${cls}" data-dup-opt="${oIdx}" ${showOutcome ? "disabled" : ""}>
           ${String.fromCharCode(65 + oIdx)}. ${escapeHtml(optText)}
         </button>`;
       })
       .join("");
 
+    const nextStepMult = Math.pow(2, curStep + 1);
     return `
       <div class="arcade-doubleup-card" style="margin-top:12px;">
+        <div class="arcade-chain-strip">${chainPills}<span class="arcade-chain-pot">累積彩金：+${dup.currentPot} 🐟</span></div>
         <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;">
           <strong style="font-size:14px;color:#0f172a;">
-            🃏 Double Up 挑戰（${escapeHtml(dup.item.found.island.subject)}・${dup.item.fromWrongBank ? "📕 錯題" : "🎲 隨機"}）
+            🃏 第 ${curStep} 關 (×${nextMult})（${escapeHtml(dup.item.found.island.subject)}・${dup.item.fromWrongBank ? "📕 錯題" : "🎲 隨機"}）
           </strong>
           <strong id="arcade-dup-sec" style="color:${dup.timeLeft <= 5 ? "#dc2626" : "#b45309"};">${dup.timeLeft}s</strong>
         </div>
@@ -3531,9 +4376,18 @@
         <div style="font-size:14px;font-weight:800;margin-bottom:10px;line-height:1.5;">${escapeHtml(q.q || q.question || "")}</div>
         <div style="display:flex;flex-direction:column;gap:6px;">${optsHtml}</div>
         ${
-          isDone
+          isStageWon
+            ? `<div style="margin-top:10px;padding:12px;border-radius:12px;background:#ecfdf5;border:1.5px solid #6ee7b7;font-size:12.5px;line-height:1.55;">
+                <strong>🎉 第 ${curStep} 關翻倍成功 (×${nextMult})！本關 +${dup.extraAwarded} 🐟，目前累積 +${dup.currentPot} 🐟！</strong><br/>
+                💡 解析：${escapeHtml(q.explain || q.explanation || "")}
+                <div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px;">
+                  <button type="button" class="primary-btn" id="arcade-next-dup-btn">🔥 再翻倍！(第 ${curStep + 1} 關 ×${nextStepMult})</button>
+                  <button type="button" class="secondary-btn" id="arcade-keep-win-btn">🐟 見好就收 (+${dup.currentPot} 🐟)</button>
+                </div>
+              </div>`
+            : isDone
             ? `<div style="margin-top:10px;padding:10px;border-radius:10px;background:${dup.won ? "#ecfdf5" : "#fff1f2"};font-size:12.5px;line-height:1.5;">
-                <strong>${dup.won ? `🎉 翻倍成功！額外 +${dup.extraAwarded} 🐟！` : `😅 差一點！扣回半額 -${dup.penaltyPaid} 🐟（已保留一半）`}</strong><br/>
+                <strong>${dup.won ? `👑 連環翻倍達成！總計累積 +${dup.currentPot} 🐟！` : `😅 差一點！扣回半額 -${dup.penaltyPaid} 🐟（保留一半彩金）`}</strong><br/>
                 💡 解析：${escapeHtml(q.explain || q.explanation || "")}
               </div>`
             : ""
@@ -3560,12 +4414,15 @@
       </div>
       ${
         isPityGold
-          ? `<div class="arcade-pity-banner">✨ 幸運保底已集滿 ${pityTarget} 顆星！下場【喵咪競速賽】倍率 +1x 且附帶順風加速；下局【拉霸機】必中三連線大獎！</div>`
+          ? `<div class="arcade-pity-banner">✨ 幸運保底已集滿 ${pityTarget} 顆星！下局【競速 / 拉霸 / 輪盤 / 21點 / 記憶牌卡】享超強好運加持或保底大獎！</div>`
           : ""
       }
       <div class="arcade-tabs">
-        <button type="button" class="arcade-tab-btn ${arcadeTab === "race" ? "is-active" : ""}" data-arcade-tab="race">🐱 3D 喵咪競速賽</button>
-        <button type="button" class="arcade-tab-btn ${arcadeTab === "slot" ? "is-active" : ""}" data-arcade-tab="slot">🎰 考運轉轉樂</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "race" ? "is-active" : ""}" data-arcade-tab="race">🐱 3D 競速</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "slot" ? "is-active" : ""}" data-arcade-tab="slot">🎰 轉轉樂</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "roulette" ? "is-active" : ""}" data-arcade-tab="roulette">🎯 幸運轉盤</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "blackjack" ? "is-active" : ""}" data-arcade-tab="blackjack">🃏 21 點</button>
+        <button type="button" class="arcade-tab-btn ${arcadeTab === "memory" ? "is-active" : ""}" data-arcade-tab="memory">🧠 記憶牌卡</button>
         <button type="button" class="arcade-tab-btn ${arcadeTab === "rewards" ? "is-active" : ""}" data-arcade-tab="rewards">🎁 限定兌換 (${(arc.ownedRewards || []).length}/${(cfg.rewards || []).length})</button>
       </div>
     `;
@@ -3586,7 +4443,7 @@
             <div style="font-size:12px;color:var(--text-muted);margin-top:4px;">
               名次：${res.ranking.map((r, i) => `#${i + 1} ${r.emoji}${r.name}`).join(" ＞ ")}
             </div>
-            ${renderArcadeDoubleUpBlock()}
+            ${renderArcadeDoubleUpBlock("race")}
           </div>
         `;
       }
@@ -3673,7 +4530,199 @@
                   ${slotRes.won ? `${slotRes.title} 獲得 +${slotRes.payout} 🐟！` : `😅 開出 ${slotRes.icons.join(" ")}，幸運星 +1（${arc.luckyStars}/${pityTarget}）！`}
                   ${slotRes.capped ? "（已達今日 +40 🐟 上限）" : ""}
                 </div>
-                ${renderArcadeDoubleUpBlock()}
+                ${renderArcadeDoubleUpBlock("slot")}
+              </div>`
+            : ""
+        }
+      `;
+    } else if (arcadeTab === "roulette") {
+      const wheel = cfg.rouletteWheel || [];
+      const bets = cfg.rouletteBets || [];
+      const rState = arcadeRouletteState;
+      const rRes = rState.lastResult;
+      const wheelDeg = rState.spinning && typeof rState.renderDeg === "number" ? rState.renderDeg : rState.rotationDeg || 0;
+
+      const outsideBtns = bets
+        .map(
+          (b) => `<button type="button" class="arcade-roul-btn ${rState.betType === b.id ? "is-active" : ""}" data-roul-bet="${b.id}" ${rState.spinning ? "disabled" : ""}>${escapeHtml(b.label)}</button>`
+        )
+        .join("");
+
+      const numBtns = Array.from({ length: 12 }, (_, idx) => {
+        const num = idx + 1;
+        const slot = wheel.find((w) => w.num === num);
+        const colCls = slot && slot.color === "red" ? "is-red" : "is-black";
+        const actCls = rState.betType === "straight" && Number(rState.straightNum) === num ? "is-active" : "";
+        return `<button type="button" class="arcade-roul-num ${colCls} ${actCls}" data-roul-num="${num}" ${rState.spinning ? "disabled" : ""}>${num}</button>`;
+      }).join("");
+
+      const chipBtns = (cfg.betChoices || [1, 3, 5, 10])
+        .map(
+          (val) => `<button type="button" class="arcade-bet-btn ${rState.betAmount === val ? "is-active" : ""}" data-roul-chip="${val}" ${rState.spinning ? "disabled" : ""}>${val} 🐟</button>`
+        )
+        .join("");
+
+      panelHtml = `
+        <div class="arcade-roulette-layout">
+          <div class="arcade-roulette-wheel-col">
+            ${renderRouletteWheelSvg(wheel, wheelDeg)}
+          </div>
+          <div class="arcade-roulette-bet-col">
+            <div style="font-size:14px;font-weight:900;color:#0f172a;margin-bottom:6px;">🎯 選擇押注類型（消耗 1 🎟️）</div>
+            <div class="arcade-roul-grid">${outsideBtns}</div>
+            <div style="font-size:12px;font-weight:800;color:#475569;margin:10px 0 6px;">或精準直押單一幸運號（命中 <strong>8x</strong>！）：</div>
+            <div class="arcade-roul-numgrid">${numBtns}</div>
+            <div class="arcade-bet-bar" style="margin-top:10px;">
+              <div class="arcade-bet-choices">${chipBtns}</div>
+              <button type="button" class="primary-btn" id="arcade-roulette-spin-btn" ${rState.spinning ? "disabled" : ""}>
+                ${rState.spinning ? "🎯 輪盤飛轉中…" : `🎯 開始旋轉！（${rState.betAmount} 🐟）`}
+              </button>
+            </div>
+          </div>
+        </div>
+        ${
+          rRes
+            ? `<div class="arcade-result-card" style="margin-top:12px;">
+                <div style="font-size:15px;font-weight:900;color:${rRes.won ? "#b45309" : "#334155"};">
+                  ${rRes.won
+                    ? `🎊 指針停在 ${rRes.winSlot.color === "gold" ? "👑 0" : (rRes.winSlot.color === "red" ? "🔴" : "⚫") + " " + rRes.winSlot.num}！命中【${escapeHtml(rRes.betLabel)}】贏得 +${rRes.payout} 🐟！`
+                    : `😅 開出 ${rRes.winSlot.color === "gold" ? "👑 0" : (rRes.winSlot.color === "red" ? "🔴" : "⚫") + " " + rRes.winSlot.num}，幸運星 +1（${arc.luckyStars}/${pityTarget}）！`}
+                  ${rRes.capped ? "（已達今日 +40 🐟 上限）" : ""}
+                </div>
+                ${renderArcadeDoubleUpBlock("roulette")}
+              </div>`
+            : ""
+        }
+      `;
+    } else if (arcadeTab === "blackjack") {
+      const bj = arcadeBjState;
+      const isPlaying = bj.phase === "playing";
+      const pEval = evalBlackjackHand(bj.playerHand);
+      const dEval = evalBlackjackHand(bj.dealerHand);
+      const dealerShownText =
+        bj.phase === "idle"
+          ? "待發牌"
+          : isPlaying
+          ? `明牌 ${evalBlackjackHand([bj.dealerHand[0]]).total} + ？`
+          : `${dEval.total} 點${dEval.isBust ? "（爆牌！）" : dEval.isNaturalBj ? "（Blackjack！）" : ""}`;
+      const playerShownText =
+        bj.phase === "idle"
+          ? "待發牌"
+          : `${pEval.total} 點${pEval.isSoft ? "（含 A=11）" : ""}${pEval.isBust ? "（爆牌！）" : pEval.isNaturalBj ? "（Blackjack！）" : ""}`;
+
+      const betBtns = (cfg.betChoices || [1, 3, 5, 10])
+        .map(
+          (val) => `<button type="button" class="arcade-bet-btn ${bj.bet === val ? "is-active" : ""}" data-bj-bet="${val}" ${isPlaying ? "disabled" : ""}>${val} 🐟</button>`
+        )
+        .join("");
+
+      panelHtml = `
+        <div class="arcade-bj-table">
+          <div class="arcade-bj-row">
+            <div class="arcade-bj-label">🎩 館長莊家：<span class="arcade-bj-score">${dealerShownText}</span></div>
+            <div class="arcade-bj-cards">
+              ${
+                bj.dealerHand.length > 0
+                  ? bj.dealerHand.map((c, idx) => renderPlayingCardHtml(c, isPlaying && idx === 1)).join("")
+                  : `<span style="color:#bbf7d0;font-size:12.5px;">莊家點數小於 17 必補牌；A 可算 1 或 11 點</span>`
+              }
+            </div>
+          </div>
+          <hr class="arcade-bj-divider" />
+          <div class="arcade-bj-row">
+            <div class="arcade-bj-label">🐆 你的手牌：<span class="arcade-bj-score">${playerShownText}</span></div>
+            <div class="arcade-bj-cards">
+              ${
+                bj.playerHand.length > 0
+                  ? bj.playerHand.map((c) => renderPlayingCardHtml(c, false)).join("")
+                  : `<span style="color:#bbf7d0;font-size:12.5px;">起手 21 點 2.5x｜過五關（五小龍）3x｜一般勝利 2x｜平手退注</span>`
+              }
+            </div>
+          </div>
+        </div>
+        <div class="arcade-bet-bar" style="margin-top:12px;">
+          <div class="arcade-bet-choices">
+            <span style="font-size:12.5px;font-weight:800;color:#334155;">本局押注（1 🎟️）：</span>
+            ${betBtns}
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;">
+            ${
+              isPlaying
+                ? `<button type="button" class="primary-btn" id="arcade-bj-hit-btn">🃏 要牌 (Hit)</button>
+                   <button type="button" class="secondary-btn" id="arcade-bj-stand-btn">✋ 停牌 (Stand)</button>
+                   ${bj.playerHand.length === 2 && !bj.doubled ? `<button type="button" class="secondary-btn" id="arcade-bj-double-btn">⚡ 加倍下注</button>` : ""}`
+                : `<button type="button" class="primary-btn" id="arcade-bj-deal-btn">🃏 發牌開局！（${bj.bet} 🐟）</button>`
+            }
+          </div>
+        </div>
+        ${
+          bj.result
+            ? `<div class="arcade-result-card" style="margin-top:12px;">
+                <div style="font-size:15px;font-weight:900;color:${bj.result.isWin ? "#b45309" : bj.result.isPush ? "#0369a1" : "#334155"};">
+                  ${bj.result.title} ${bj.result.isWin ? `贏得 +${bj.result.payout} 🐟！` : bj.result.isPush ? `已退回 ${bj.result.stake} 🐟` : `幸運星 +1（${arc.luckyStars}/${pityTarget}）`}
+                  ${bj.result.capped ? "（已達今日 +40 🐟 上限）" : ""}
+                </div>
+                ${renderArcadeDoubleUpBlock("blackjack")}
+              </div>`
+            : ""
+        }
+      `;
+    } else if (arcadeTab === "memory") {
+      const mem = arcadeMemoryState;
+      const inRound = mem.phase === "preview" || mem.phase === "playing";
+      const cost = cfg.memoryCost || 2;
+
+      const cardsHtml = mem.cards
+        .map((c, idx) => {
+          const isOpen = c.flipped || c.matched;
+          return `
+            <button type="button" class="arcade-mem-card ${isOpen ? "is-open" : ""} ${c.matched ? "is-matched" : ""}" data-mem-card="${idx}" ${mem.phase !== "playing" || mem.locked || isOpen ? "disabled" : ""}>
+              ${
+                isOpen
+                  ? `<div class="arcade-mem-inner">
+                      <span class="arcade-mem-badge" style="background:${c.color};">${escapeHtml(c.subject)}</span>
+                      ${c.icon ? `<span class="arcade-mem-icon">${c.icon}</span>` : ""}
+                      <span class="arcade-mem-text">${escapeHtml(c.mainText)}</span>
+                    </div>`
+                  : `<div class="arcade-mem-back">🐾<span>記憶牌卡</span></div>`
+              }
+            </button>
+          `;
+        })
+        .join("");
+
+      panelHtml = `
+        <div class="arcade-section-bar">
+          <div>
+            <div style="font-size:13.5px;font-weight:900;color:#0f172a;">🧠 12 張配對記憶挑戰（消耗 1 🎟️ + ${cost} 🐟｜先記 1.8 秒再翻牌）</div>
+            <div style="font-size:11.5px;color:#475569;margin-top:2px;">評等：≤9 步 S 級 (+8 🐟＋翻倍)｜10–13 步 A 級 (+5 🐟＋翻倍)｜14–17 步 B 級 (+3 🐟)｜≥18 步 (+1 🐟)</div>
+          </div>
+          <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+            <button type="button" class="arcade-bet-btn ${mem.mode === "study" ? "is-active" : ""}" data-mem-mode="study" ${inRound ? "disabled" : ""}>📚 六科考點配對</button>
+            <button type="button" class="arcade-bet-btn ${mem.mode === "icons" ? "is-active" : ""}" data-mem-mode="icons" ${inRound ? "disabled" : ""}>🐱 貓咪徽章版</button>
+            <button type="button" class="primary-btn small-action-btn" id="arcade-mem-start-btn" ${inRound ? "disabled" : ""}>
+              ${mem.phase === "preview" ? "👀 記憶預覽中…" : mem.phase === "playing" ? `配對中 (${mem.matchedPairs}/6・${mem.moves} 步)` : `🧠 開始配對！（1 🎟️ + ${cost} 🐟）`}
+            </button>
+          </div>
+        </div>
+        ${
+          mem.cards.length > 0
+            ? `<div style="display:flex;gap:12px;font-size:12.5px;font-weight:800;color:#334155;margin-bottom:8px;">
+                <span>已配對：<strong>${mem.matchedPairs} / 6 對</strong></span>
+                <span>翻牌步數：<strong>${mem.moves} 步</strong></span>
+                <span>${mem.phase === "preview" ? "⏳ 快記住每張考點位置！" : mem.phase === "playing" ? "✨ 請點選配對的兩張卡片" : "🏁 本局已完成！"}</span>
+              </div>
+              <div class="arcade-memory-grid">${cardsHtml}</div>`
+            : `<div class="arcade-memory-empty">請選擇上方模式並點「開始配對！」，一次翻開 12 張卡片記憶 1.8 秒後正式計步！</div>`
+        }
+        ${
+          mem.result
+            ? `<div class="arcade-result-card" style="margin-top:12px;">
+                <div style="font-size:15px;font-weight:900;color:${mem.result.grade === "C" ? "#334155" : "#b45309"};">
+                  ${mem.result.label} 共用 ${mem.result.moves} 步，獲得 +${mem.result.payout} 🐟！
+                  ${mem.result.capped ? "（已達今日 +40 🐟 上限）" : ""}
+                </div>
+                ${renderArcadeDoubleUpBlock("memory")}
               </div>`
             : ""
         }
@@ -3716,7 +4765,10 @@
 
     body.querySelectorAll("[data-arcade-tab]").forEach((btn) => {
       btn.addEventListener("click", () => {
-        if (arcadeSlotState.spinning) return;
+        if (isArcadeRoundLocked()) {
+          showToast("⏳ 請先完成目前進行中的遊戲回合再切換分頁喔！");
+          return;
+        }
         arcadeTab = btn.getAttribute("data-arcade-tab");
         renderArcadeContent();
       });
@@ -3744,10 +4796,62 @@
     document.getElementById("arcade-start-race-btn")?.addEventListener("click", startCatRace);
     document.getElementById("arcade-slot-spin-btn")?.addEventListener("click", spinArcadeSlot);
 
+    body.querySelectorAll("[data-roul-bet]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (arcadeRouletteState.spinning) return;
+        arcadeRouletteState.betType = btn.getAttribute("data-roul-bet") || "red";
+        renderArcadeContent();
+      });
+    });
+    body.querySelectorAll("[data-roul-num]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (arcadeRouletteState.spinning) return;
+        arcadeRouletteState.betType = "straight";
+        arcadeRouletteState.straightNum = Number(btn.getAttribute("data-roul-num")) || 1;
+        renderArcadeContent();
+      });
+    });
+    body.querySelectorAll("[data-roul-chip]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (arcadeRouletteState.spinning) return;
+        arcadeRouletteState.betAmount = Number(btn.getAttribute("data-roul-chip")) || 3;
+        renderArcadeContent();
+      });
+    });
+    document.getElementById("arcade-roulette-spin-btn")?.addEventListener("click", spinArcadeRoulette);
+
+    body.querySelectorAll("[data-bj-bet]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (arcadeBjState.phase === "playing") return;
+        arcadeBjState.bet = Number(btn.getAttribute("data-bj-bet")) || 3;
+        renderArcadeContent();
+      });
+    });
+    document.getElementById("arcade-bj-deal-btn")?.addEventListener("click", startBlackjackRound);
+    document.getElementById("arcade-bj-hit-btn")?.addEventListener("click", hitBlackjack);
+    document.getElementById("arcade-bj-stand-btn")?.addEventListener("click", standBlackjack);
+    document.getElementById("arcade-bj-double-btn")?.addEventListener("click", doubleBlackjack);
+
+    body.querySelectorAll("[data-mem-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        if (arcadeMemoryState.phase === "preview" || arcadeMemoryState.phase === "playing") return;
+        arcadeMemoryState.mode = btn.getAttribute("data-mem-mode") || "study";
+        renderArcadeContent();
+      });
+    });
+    document.getElementById("arcade-mem-start-btn")?.addEventListener("click", startMemoryGame);
+    body.querySelectorAll("[data-mem-card]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        flipMemoryCard(Number(btn.getAttribute("data-mem-card")));
+      });
+    });
+
     document.getElementById("arcade-start-dup-btn")?.addEventListener("click", startArcadeDoubleUp);
+    document.getElementById("arcade-next-dup-btn")?.addEventListener("click", continueArcadeDoubleUp);
     document.getElementById("arcade-keep-win-btn")?.addEventListener("click", () => {
+      clearArcadeDoubleUpTimer();
       arcadeDoubleUpState = null;
-      showToast("🐟 已安全收下獎金！");
+      showToast("🐟 已安全收下累積獎金！");
       renderArcadeContent();
     });
     body.querySelectorAll("[data-dup-opt]").forEach((btn) => {
@@ -5199,6 +6303,22 @@
   }
 
   /* ==================== 啟動與事件綁定 ==================== */
+  function bindGraphicsQuality(scene) {
+    const select = document.getElementById("graphics-level");
+    if (!select) return;
+    // 各裝置的繪圖能力不同，畫質獨立於學習存檔與雲端同步。
+    const key = "island-review.graphics.v1";
+    try { scene.setGraphicsLevel(localStorage.getItem(key)); } catch (_) {}
+    select.value = scene.graphicsLevel;
+    select.addEventListener("change", () => {
+      scene.setGraphicsLevel(select.value);
+      let saved = true;
+      try { localStorage.setItem(key, scene.graphicsLevel); } catch (_) { saved = false; }
+      showToast("畫質已設為" + select.selectedOptions[0].textContent +
+        (scene.isWebGL ? "" : "，進入 3D 時生效") + (saved ? "" : "（僅限本次）"));
+    });
+  }
+
   function bootstrap() {
     updateCountdown();
 
@@ -5317,9 +6437,10 @@
       },
       onTriggerActivity: (activityId) => triggerLifeActivity(activityId),
       onStopActivity: () => stopLifeActivityUI(true),
-      onOpenArcade: () => openArcadeModal()
+      onOpenArcade: (tab) => openArcadeModal(tab || null)
     });
     window.sceneManager = sceneManager;
+    bindGraphicsQuality(sceneManager);
     sceneManager.pantherState.sex = state.pantherSex || "m";
     ensureArcadeDailyState();
     try {
@@ -5378,7 +6499,7 @@
     document.getElementById("close-arcade-btn")?.addEventListener("click", () => closeArcadeModal(true));
     document.getElementById("arcade-modal")?.addEventListener("click", (e) => {
       if (e.target && e.target.id === "arcade-modal") {
-        if (arcadeDoubleUpState && arcadeDoubleUpState.stage === "active") return;
+        if (isArcadeRoundLocked()) return;
         closeArcadeModal(true);
       }
     });

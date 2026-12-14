@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@700;800;900&family=Zen+Maru+Gothic:wght@500;700;900&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css?v=17" />
+  <link rel="stylesheet" href="styles.css?v=19" />
 </head>
 <body tabindex="-1">
   <!-- 3D 群島畫布與懸浮島嶼標籤 -->
@@ -66,6 +66,13 @@
         <button type="button" class="nav-btn arcade-nav-btn" id="nav-arcade-btn" title="3D 喵咪競速賽、考運拉霸機與錯題 Double Up">🎪 喵喵遊樂城</button>
         <button type="button" class="nav-btn" id="nav-wrong-btn" title="集中特訓曾經答錯的考題">📕 錯題特訓 (0)</button>
         <button type="button" class="nav-btn" id="atmosphere-toggle-btn" title="切換 3D 海域天色">☀️ 晴空海域</button>
+        <label class="graphics-label">畫質
+          <select id="graphics-level" aria-label="3D 畫質">
+            <option value="light">流暢</option>
+            <option value="standard">標準</option>
+            <option value="ultra">極致</option>
+          </select>
+        </label>
         <button type="button" class="nav-btn" id="nav-photo-btn" title="隱藏介面並合成自強紀念明信片">📷 拍照明信片</button>
         <button type="button" class="nav-btn is-active" id="nav-explore-btn">🏝️ 探索</button>
         <button type="button" class="nav-btn" id="nav-schedule-btn">📅 彈性排程</button>
@@ -457,7 +464,6 @@
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/GLTFLoader.js" async></script>
   <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/loaders/SVGLoader.js" async></script>
-  <script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/effects/OutlineEffect.js" async></script>
   <script>
     (function loadThreeFallback() {
       function injectScript(src, onload) {
@@ -485,9 +491,11 @@
     })();
   </script>
 
-  <script src="data.js?v=17"></script>
+  <script src="data.js?v=18"></script>
   <script src="panther-sprites.js?v=13"></script>
-  <script src="three-scene.js?v=33"></script>
-  <script src="app.js?v=17"></script>
+  <script src="world-visuals.js?v=1"></script>
+  <script src="world-details.js?v=1"></script>
+  <script src="three-scene.js?v=35"></script>
+  <script src="app.js?v=19"></script>
 </body>
 </html>
