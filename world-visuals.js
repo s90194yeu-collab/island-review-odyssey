@@ -163,7 +163,8 @@
       if (s.skyMesh) s.skyMesh.position.copy(cam);
       for (const d of this.lods) {
         const range = this.config.detail * d.range;
-        d.mesh.visible = this.quality.value >= d.rank &&
+        d.mesh.visible = !d.mesh.userData._replacedByGLB &&
+          this.quality.value >= d.rank &&
           (cam.x-d.x)**2 + (cam.z-d.z)**2 + cam.y**2 < range**2;
       }
       // 定方向、分段移動的正交陰影鏡頭，讓像素集中在角色周圍。

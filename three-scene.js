@@ -985,8 +985,8 @@
       this._buildPanther();
       this.details.finish();
       this._pantherRigUrls = {
-        m: "assets/panther_3d.glb?v=5",
-        f: "assets/panther_f_3d.glb?v=5",
+        m: "assets/panther_3d.glb?v=6",
+        f: "assets/panther_f_3d.glb?v=6",
       };
       this._pantherRigLoading = {};
       window.__pantherLoadStatus = "loading";
@@ -1780,7 +1780,9 @@
 
     _prepareGltfMeshes(model, isPantherSlot, clickData = null) {
       const THREE = window.THREE;
-      const useShadows = Boolean(isPantherSlot || (clickData && (clickData.isHub || clickData.islandId)));
+      const useShadows = Boolean(
+        isPantherSlot || (clickData && (clickData.isHub || clickData.islandId || clickData.isArcade))
+      );
       const isArchitectural = Boolean(clickData && (clickData.isHub || clickData.islandId));
       const outlineThickness = isPantherSlot ? 0.0016 : null;
       const gradMap = this._getToonGradientMap();
@@ -1979,7 +1981,7 @@
       if (this._pantherRigLoading && this._pantherRigLoading[targetSex]) return;
       if (!this._pantherRigLoading) this._pantherRigLoading = {};
       this._pantherRigLoading[targetSex] = true;
-      const url = (this._pantherRigUrls && this._pantherRigUrls[targetSex]) || "assets/panther_3d.glb?v=4";
+      const url = (this._pantherRigUrls && this._pantherRigUrls[targetSex]) || "assets/panther_3d.glb?v=6";
       this.loadPantherRig(
         url,
         (err, wrapper) => {
@@ -2052,13 +2054,13 @@
     /* 載入場景建築、6 科島嶼地標與守護貓 3D GLB 模型（限流並行避免行動裝置爆記憶體） */
     _loadSceneDioramas() {
       const queue = [
-        ["hub", "assets/hub_3d.glb?v=8"],
-        ["chinese", "assets/island_chinese.glb?v=8"],
-        ["english", "assets/island_english.glb?v=8"],
-        ["listening", "assets/island_listening.glb?v=8"],
-        ["history", "assets/island_history.glb?v=8"],
-        ["geography", "assets/island_geography.glb?v=8"],
-        ["civics", "assets/island_civics.glb?v=8"],
+        ["hub", "assets/hub_3d.glb?v=9"],
+        ["chinese", "assets/island_chinese.glb?v=9"],
+        ["english", "assets/island_english.glb?v=9"],
+        ["listening", "assets/island_listening.glb?v=9"],
+        ["history", "assets/island_history.glb?v=9"],
+        ["geography", "assets/island_geography.glb?v=9"],
+        ["civics", "assets/island_civics.glb?v=9"],
       ];
       let idx = 0;
       const runNext = () => {
@@ -2071,10 +2073,11 @@
         runNext();
       }, 450);
       setTimeout(() => {
-        this._loadCatMascots("assets/cat_3d.glb?v=7");
+        this._loadCatMascots("assets/cat_3d.glb?v=8");
       }, 650);
       setTimeout(() => {
         this._loadWildlifeAndDecorations();
+        this._loadArcadeProps();
       }, 1150);
     }
 
@@ -2113,6 +2116,65 @@
         undefined,
         () => {}
       );
+    }
+
+    _loadArcadeProps(tries = 0) {
+      const THREE = window.THREE;
+      if (!THREE || !THREE.GLTFLoader) {
+        if (tries < 50) setTimeout(() => this._loadArcadeProps(tries + 1), 200);
+        return;
+      }
+      if (!this._arcadeParents || !this._arcadeFallbacks) return;
+      const specs = [
+        { key: "tent", url: "assets/arcade_tent.glb?v=1", tab: null },
+        { key: "slot", url: "assets/arcade_slot.glb?v=1", tab: "slot" },
+        { key: "prize", url: "assets/arcade_prize.glb?v=1", tab: "rewards" },
+        { key: "roulette", url: "assets/arcade_roulette.glb?v=1", tab: "roulette" },
+        { key: "cardtable", url: "assets/arcade_cardtable.glb?v=1", tab: "blackjack" }
+      ];
+      const loader = new THREE.GLTFLoader();
+      const loaded = new Set();
+      specs.forEach((spec) => {
+        const parent = this._arcadeParents[spec.key];
+        if (!parent) return;
+        loader.load(
+          spec.url,
+          (gltf) => {
+            const model = gltf.scene || (gltf.scenes && gltf.scenes[0]);
+            if (!model) return;
+            const clickData = spec.tab ? { isArcade: true, arcadeTab: spec.tab } : { isArcade: true };
+            this._prepareGltfMeshes(model, false, clickData);
+            const fallbacks = this._arcadeFallbacks[spec.key] || [];
+            fallbacks.forEach((m) => {
+              if (m) m.visible = false;
+            });
+            parent.add(model);
+            if (spec.key === "roulette") {
+              const discNode = model.getObjectByName("RouletteWheelDisc");
+              if (discNode) this.arcadeRouletteDisc = discNode;
+            }
+            loaded.add(spec.key);
+            if (spec.key === "tent" && this.details && this.details._arcadeTentExtras) {
+              this.details._arcadeTentExtras.visible = false;
+              this.details._arcadeTentExtras.userData._replacedByGLB = true;
+            }
+            if (
+              this.details &&
+              Array.isArray(this.details._arcadeBoothExtras) &&
+              ["slot", "prize", "roulette", "cardtable"].every((k) => loaded.has(k))
+            ) {
+              this.details._arcadeBoothExtras.forEach((m) => {
+                if (m) {
+                  m.visible = false;
+                  m.userData._replacedByGLB = true;
+                }
+              });
+            }
+          },
+          undefined,
+          () => {}
+        );
+      });
     }
 
     _loadWildlifeAndDecorations() {
@@ -2808,13 +2870,13 @@
 
         // 6. 載入 7 隻《答對率》貓福珊迪 Q 彈水彩風格 H3.0/H3.5 + 1024 繪本統一比例模型
         const breedConfigs = [
-          { key: "ragdoll", url: "assets/cat_ragdoll_3d.glb?v=17", height: 1.42, hub: true, islands: ["history"], scale: 0.93 },
-          { key: "white", url: "assets/cat_white_3d.glb?v=17", height: 1.42, islands: ["chinese"], scale: 0.93 },
-          { key: "calico", url: "assets/cat_calico_3d.glb?v=17", height: 1.42, islands: ["civics"], scale: 0.93 },
-          { key: "tuxedo", url: "assets/cat_tuxedo_3d.glb?v=17", height: 1.42, islands: ["english", "listening"], scale: 0.93 },
-          { key: "geo", url: "assets/cat_geo_3d.glb?v=17", height: 1.42, islands: ["geography"], walker: true, scale: 0.93 },
-          { key: "pirate", url: "assets/cat_pirate_3d.glb?v=17", height: 1.44, captain: true },
-          { key: "salmon", url: "assets/cat_salmon_3d.glb?v=17", height: 1.42, salmon: true }
+          { key: "ragdoll", url: "assets/cat_ragdoll_3d.glb?v=18", height: 1.42, hub: true, islands: ["history"], scale: 0.93 },
+          { key: "white", url: "assets/cat_white_3d.glb?v=18", height: 1.42, islands: ["chinese"], scale: 0.93 },
+          { key: "calico", url: "assets/cat_calico_3d.glb?v=18", height: 1.42, islands: ["civics"], scale: 0.93 },
+          { key: "tuxedo", url: "assets/cat_tuxedo_3d.glb?v=18", height: 1.42, islands: ["english", "listening"], scale: 0.93 },
+          { key: "geo", url: "assets/cat_geo_3d.glb?v=18", height: 1.42, islands: ["geography"], walker: true, scale: 0.93 },
+          { key: "pirate", url: "assets/cat_pirate_3d.glb?v=18", height: 1.44, captain: true },
+          { key: "salmon", url: "assets/cat_salmon_3d.glb?v=18", height: 1.42, salmon: true }
         ];
         breedConfigs.forEach((cfg) => {
           this._loadCatVariant(loader, cfg.url, cfg.height, (variantBase, animations) => {
@@ -4901,15 +4963,15 @@
         map: this._makeArcadeCanvasSign("🎪 喵喵遊樂城", "#881337", "#ffd32a", 384, 96)
       });
       const tentSignMats = [goldMat, goldMat, goldMat, goldMat, tentSignFaceMat, tentSignFaceMat];
-      [2.38, -2.38].forEach((sz) => {
+      [2.56, -2.56].forEach((sz) => {
         const signBoard = new THREE.Mesh(new THREE.BoxGeometry(2.75, 0.68, 0.14), tentSignMats);
-        signBoard.position.set(0, 1.48, sz);
+        signBoard.position.set(0, 1.38, sz);
         tentGroup.add(signBoard);
       });
       [-0.9, 0.9].forEach((bx) => {
-        [-2.18, 2.18].forEach((bz) => {
-          const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.36), goldMat);
-          bracket.position.set(bx, 1.48, bz);
+        [-2.32, 2.32].forEach((bz) => {
+          const bracket = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.12, 0.56), goldMat);
+          bracket.position.set(bx, 1.38, bz);
           tentGroup.add(bracket);
         });
       });
@@ -5139,6 +5201,21 @@
         z: 3.6,
         label: "🎪 進入遊樂城"
       });
+
+      this._arcadeParents = {
+        tent: tentGroup,
+        slot: slotBooth,
+        prize: prizeBooth,
+        roulette: wheelStand,
+        cardtable: cardTable
+      };
+      this._arcadeFallbacks = {
+        tent: [tentBase, tentTrim, tentRoof, tentFinial],
+        slot: [sbBody, sbRoof, sbTop],
+        prize: [pbBody, pbRoof],
+        roulette: wheelStand.children.slice(),
+        cardtable: cardTable.children.filter((c) => c !== cardPost && c !== cardSignBoard)
+      };
 
       this.details.festival(group, deckY, { tentGroup, tentRoof, slotBooth, prizeBooth, wheelStand, cardTable });
       this.arcadeGroup = group;

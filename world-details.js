@@ -425,7 +425,8 @@
         cp.needsUpdate=true;
         cloth.computeVertexNormals();
       });
-      this.interactive(t.mesh(tentGroup),"race");
+      this._arcadeTentExtras = t.mesh(tentGroup);
+      this.interactive(this._arcadeTentExtras,"race");
       for (const side of sides) {
         // 拉霸亭的立體貓耳、拉桿和機械滾筒。兩側保留中文標示。
         const x=44.2+side*0.65;
@@ -472,8 +473,11 @@
       for(const booth of [slotBooth,prizeBooth,cardTable,wheelStand]){
         this.light(booth.position.x,y+1.92,booth.position.z+0.86);
       }
-      this.s.visuals.detail(b.mesh(group),50,0,1.4);
-      this.s.visuals.detail(bulbs.mesh(group,this.lit,false),50,0,1.35);
+      const bMesh = b.mesh(group);
+      const bulbsMesh = bulbs.mesh(group,this.lit,false);
+      this._arcadeBoothExtras = [bMesh, bulbsMesh];
+      this.s.visuals.detail(bMesh,50,0,1.4);
+      this.s.visuals.detail(bulbsMesh,50,0,1.35);
       this.track(group,y);
     }
     interactive(mesh,tab) {
